@@ -62,6 +62,81 @@ const pickBtn = (on) => ({
   background: on ? GOLD : 'rgba(255,255,255,0.1)', color: on ? '#000' : 'rgba(255,255,255,0.7)', touchAction: 'manipulation',
 })
 
+const nl = (n, dec = 1) => (n == null || n === '' || isNaN(Number(n))) ? '' : Number(n).toLocaleString('nl-NL', { maximumFractionDigits: dec })
+
+// Intake-antwoorden die als citaat in de PDF kunnen. aan = standaard aangevinkt.
+const INTAKE_VRAGEN = [
+  { key: 'motivation', label: 'Waarom je begon', aan: true },
+  { key: 'biggest_obstacle', label: 'Waar je op vastliep', aan: true },
+  { key: 'coaching_expectations', label: 'Wat je van coaching wilde', aan: true },
+  { key: 'quick_win_2weeks', label: 'Je eerste doel', aan: false },
+  { key: 'coaching_goals_extra', label: 'Wat je wilde voelen', aan: false },
+  { key: 'intake_slotwoord', label: 'Je einddoel', aan: false },
+  { key: 'injuries', label: 'Blessure', aan: false },
+]
+
+// Vooringevulde vergelijking: binnen uit de intake, nu uit de laatste weging.
+function maakRijen({ client: c, laatsteWeging }) {
+  const rijen = []
+  const startKg = c.start_weight ?? c.current_weight
+  if (startKg != null) rijen.push({ label: 'Gewicht', binnen: `${nl(startKg)} kg`, nu: laatsteWeging ? `${nl(laatsteWeging.weight)} kg` : '' })
+  if (c.current_body_fat != null) rijen.push({ label: 'Vetpercentage', binnen: `${nl(c.current_body_fat)}%`, nu: '' })
+  if (c.stress_level) rijen.push({ label: 'Stress', binnen: `${c.stress_level} / 10`, nu: '' })
+  if (c.sleep_hours != null) rijen.push({ label: 'Slaap', binnen: `${nl(c.sleep_hours)} uur`, nu: '' })
+  return rijen
+}
+
+const cel = { boxSizing: 'border-box', width: '100%', padding: '8px 10px', background: 'rgba(0,0,0,0.4)', border: '1px solid rgba(255,255,255,0.15)', borderRadius: 8, color: '#fff', fontSize: 14, fontWeight: 700, outline: 'none', fontFamily: 'inherit' }
+
+function Vinkje({ aan, onChange }) {
+  return <input type="checkbox" checked={aan} onChange={e => onChange(e.target.checked)} style={{ width: 18, height: 18, accentColor: GOLD, cursor: 'pointer', flexShrink: 0, marginTop: 2 }} />
+}
+
+function BinnenBlok({ laden, rijen, setRijen, vragen, setVragen, trots, setTrots }) {
+  const zetRij = (i, k, v) => setRijen(r => r.map((x, j) => j === i ? { ...x, [k]: v } : x))
+  return (
+    <div style={{ background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,215,0,0.2)', borderRadius: 14, padding: '1rem', marginBottom: 22 }}>
+      <div style={{ fontSize: 14, fontWeight: 800, color: '#fff', marginBottom: 4 }}>Binnen tegenover nu</div>
+      <div style={{ fontSize: 12.5, color: 'rgba(255,255,255,0.45)', marginBottom: 14 }}>Binnen komt uit de intake. Vul bij <strong style={{ color: GOLD }}>Nu</strong> in wat de klant nu heeft. Lege Nu = regel valt weg uit de PDF.</div>
+      {laden && <div style={{ display: 'flex', alignItems: 'center', gap: 8, color: 'rgba(255,255,255,0.4)', fontSize: 13 }}><Loader size={15} style={{ animation: 'spin 1s linear infinite' }} /> Intake laden…</div>}
+      {!laden && (
+        <>
+          <div style={{ display: 'grid', gridTemplateColumns: '1.2fr 1fr 1fr 28px', gap: 8, alignItems: 'center' }}>
+            {['Wat', 'Binnen', 'Nu', ''].map(h => <div key={h} style={{ fontSize: 11, fontWeight: 800, color: 'rgba(255,255,255,0.5)', textTransform: 'uppercase', letterSpacing: '0.06em' }}>{h}</div>)}
+            {rijen.map((r, i) => (
+              <div key={i} style={{ display: 'contents' }}>
+                <input value={r.label} onChange={e => zetRij(i, 'label', e.target.value)} placeholder="Bijv. Energie" style={cel} />
+                <input value={r.binnen} onChange={e => zetRij(i, 'binnen', e.target.value)} placeholder="Binnen" style={cel} />
+                <input value={r.nu} onChange={e => zetRij(i, 'nu', e.target.value)} placeholder="Nu" style={{ ...cel, borderColor: r.nu ? 'rgba(255,215,0,0.5)' : 'rgba(255,255,255,0.15)' }} />
+                <button onClick={() => setRijen(rs => rs.filter((_, j) => j !== i))} aria-label="Regel weg" style={{ background: 'none', border: 'none', color: 'rgba(255,255,255,0.5)', fontSize: 18, fontWeight: 700, cursor: 'pointer' }}>×</button>
+              </div>
+            ))}
+          </div>
+          <button onClick={() => setRijen(r => [...r, { label: '', binnen: '', nu: '' }])} style={{ marginTop: 10, background: 'rgba(255,255,255,0.08)', border: 'none', borderRadius: 8, color: '#fff', fontSize: 13, fontWeight: 800, padding: '8px 14px', cursor: 'pointer' }}>+ Regel</button>
+
+          <div style={{ fontSize: 13, fontWeight: 800, color: GOLD, textTransform: 'uppercase', letterSpacing: '0.04em', margin: '20px 0 8px' }}>Uit de intake</div>
+          {vragen.length === 0 && <div style={{ fontSize: 13, color: 'rgba(255,255,255,0.4)' }}>Geen intake-antwoorden gevonden.</div>}
+          {vragen.map((v, i) => (
+            <label key={v.key} style={{ display: 'flex', gap: 10, alignItems: 'flex-start', padding: '8px 0', borderTop: i ? '1px solid rgba(255,255,255,0.06)' : 'none', cursor: 'pointer' }}>
+              <Vinkje aan={v.aan} onChange={a => setVragen(vs => vs.map((x, j) => j === i ? { ...x, aan: a } : x))} />
+              <div><div style={{ fontSize: 13, fontWeight: 800, color: '#fff' }}>{v.label}</div><div style={{ fontSize: 14, color: 'rgba(255,255,255,0.7)', lineHeight: 1.45, marginTop: 2 }}>{v.tekst}</div></div>
+            </label>
+          ))}
+
+          <div style={{ fontSize: 13, fontWeight: 800, color: GOLD, textTransform: 'uppercase', letterSpacing: '0.04em', margin: '20px 0 8px' }}>Trots op (uit de check-ins)</div>
+          {trots.length === 0 && <div style={{ fontSize: 13, color: 'rgba(255,255,255,0.4)' }}>Geen check-in antwoorden gevonden.</div>}
+          {trots.map((t, i) => (
+            <label key={i} style={{ display: 'flex', gap: 10, alignItems: 'flex-start', padding: '8px 0', borderTop: i ? '1px solid rgba(255,255,255,0.06)' : 'none', cursor: 'pointer' }}>
+              <Vinkje aan={t.aan} onChange={a => setTrots(ts => ts.map((x, j) => j === i ? { ...x, aan: a } : x))} />
+              <div><div style={{ fontSize: 13, fontWeight: 800, color: '#fff' }}>{fmtDate(t.datum)}</div><div style={{ fontSize: 14, color: 'rgba(255,255,255,0.7)', lineHeight: 1.45, marginTop: 2, whiteSpace: 'pre-wrap' }}>{t.tekst}</div></div>
+            </label>
+          ))}
+        </>
+      )}
+    </div>
+  )
+}
+
 const textareaStyle = { width: '100%', boxSizing: 'border-box', padding: '0.9rem', background: 'rgba(0,0,0,0.4)', border: '1px solid rgba(255,255,255,0.15)', borderRadius: 12, color: '#fff', fontSize: 15, lineHeight: 1.5, outline: 'none', resize: 'vertical', fontFamily: 'inherit', marginBottom: 20 }
 const labelStyle = { display: 'block', fontSize: 13, fontWeight: 700, color: 'rgba(255,255,255,0.7)', marginBottom: 8 }
 const optHint = { color: 'rgba(255,255,255,0.4)', fontWeight: 500 }
@@ -78,6 +153,28 @@ export default function TrajectPdfTab({ client, db }) {
   const [selection, setSelection] = useState({})    // { front:{before,after}, ... }
   const [loadingPhotos, setLoadingPhotos] = useState(false)
   const [loading, setLoading] = useState(false)
+  const [intakeLaden, setIntakeLaden] = useState(false)
+  const [rijen, setRijen] = useState([])
+  const [vragen, setVragen] = useState([])
+  const [trots, setTrots] = useState([])
+  const [intakeDatum, setIntakeDatum] = useState(null)
+
+  // Intake + check-in trots laden en de vergelijking vooraf invullen.
+  useEffect(() => {
+    let cancelled = false
+    setRijen([]); setVragen([]); setTrots([]); setIntakeDatum(null)
+    if (!client?.id || !db?.supabase) return
+    setIntakeLaden(true)
+    new TrajectPDFService(db.supabase).getIntake(client.id).then(res => {
+      if (cancelled) return
+      setRijen(maakRijen(res))
+      setVragen(INTAKE_VRAGEN.map(v => ({ ...v, tekst: String(res.client[v.key] || '').trim() })).filter(v => v.tekst))
+      setTrots(res.trots.map((t, i) => ({ ...t, aan: i < 5 })))
+      setIntakeDatum(res.client.intake_completed_at || res.client.coaching_start_date || null)
+    }).catch(e => console.error('Intake laden mislukt:', e))
+      .finally(() => { if (!cancelled) setIntakeLaden(false) })
+    return () => { cancelled = true }
+  }, [client?.id, db])
 
   // Foto-opties laden + standaardkeuze (eerste = Start, laatste = Nu).
   useEffect(() => {
@@ -117,6 +214,12 @@ export default function TrajectPdfTab({ client, db }) {
         workoutText,
         coachText,
         planText,
+        binnen: {
+          datum: intakeDatum,
+          rijen: rijen.filter(r => r.label.trim() && r.nu.trim()),
+          vragen: vragen.filter(v => v.aan).map(v => ({ label: v.label, tekst: v.tekst })),
+          trots: trots.filter(t => t.aan).map(t => ({ datum: t.datum, tekst: t.tekst })),
+        },
       })
     } catch (e) {
       console.error('Traject-PDF mislukt:', e)
@@ -149,6 +252,8 @@ export default function TrajectPdfTab({ client, db }) {
           <div style={{ fontSize: 13, color: 'rgba(255,255,255,0.4)' }}>Deze klant heeft nog geen voortgangsfoto's.</div>
         )}
       </div>
+
+      <BinnenBlok laden={intakeLaden} rijen={rijen} setRijen={setRijen} vragen={vragen} setVragen={setVragen} trots={trots} setTrots={setTrots} />
 
       <div style={{ fontSize: 14, fontWeight: 800, color: '#fff', marginBottom: 4 }}>Berichten per pagina</div>
       <div style={{ fontSize: 12.5, color: 'rgba(255,255,255,0.45)', marginBottom: 16 }}>Elk bericht komt als "Bericht van Kersten" (met je foto) op die pagina. Leeg = geen bericht op die pagina.</div>

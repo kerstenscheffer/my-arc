@@ -22,6 +22,7 @@ const fmtKort = (d) => {
   if (!d) return ''
   try { return new Date(d).toLocaleDateString('nl-NL', { day: 'numeric', month: 'short', year: 'numeric' }) } catch { return '' }
 }
+const kort = (s, n) => { const t = String(s ?? '').trim(); return t.length > n ? t.slice(0, n).replace(/\s+\S*$/, '') + '...' : t }
 const weken = (a, b) => Math.max(1, Math.round((new Date(b) - new Date(a)) / (7 * 86400000)))
 const tekenGetal = (n) => (n > 0 ? '+' : '') + num(n)
 
@@ -116,6 +117,39 @@ export function generateTrajectHTML(data, meta = {}) {
     <h3>In dit rapport</h3>
     <div class="toc">${inhoud.map(([k, d], i) => `<div class="toc-r"><div class="no">${String(i + 1).padStart(2, '0')}</div><div><div class="toc-t">${k}</div><div class="toc-d">${d}</div></div></div>`).join('')}</div>
     ${t('introText') ? bericht(txt(t('introText'))) : ''}` })
+
+  // ── 2b. Binnen tegenover nu (intake) ──
+  // Hoogtes geschat in px (794 px paginabreedte): ruimte van bovenkant inhoud
+  // tot voetregel ±1010 px. Past alles niet, dan krijgt "trots" een eigen pagina,
+  // en zo nodig ook de intake-citaten.
+  const binnen = meta.binnen || {}
+  const bRijen = binnen.rijen || []
+  const bVragen = (binnen.vragen || []).map(v => ({ ...v, tekst: kort(v.tekst, 320) }))
+  const bTrots = (binnen.trots || []).map(x => ({ ...x, tekst: kort(x.tekst, 220) }))
+  if (bRijen.length || bVragen.length || bTrots.length) {
+    const regelsVan = (s) => String(s).split('\n').reduce((n, l) => n + Math.max(1, Math.ceil(l.length / 76)), 0)
+    const lijstPx = (items) => items.length ? 95 + items.reduce((h, it) => h + 34 + regelsVan(it.tekst) * 27, 0) : 0
+    const kopPx = 110
+    const tabelPx = bRijen.length ? 40 + bRijen.length * 84 : 0
+    const tabel = bRijen.length ? `<div class="bn">
+      <div class="bn-h"><span></span><span class="lab w">Binnen</span><span class="lab">Nu</span></div>
+      ${bRijen.map(r => `<div class="bn-r"><div class="bn-l">${esc(r.label)}</div><div class="bn-v oud">${esc(r.binnen || '-')}</div><div class="bn-v">${esc(r.nu)}</div></div>`).join('')}
+    </div>` : ''
+    const vragenBox = bVragen.length ? `<div class="box lijst"><span class="lab y">Je kwam binnen met</span>${bVragen.map(v => `<div class="li"><div class="li-k">${esc(v.label)}</div><div class="li-t">${txt(v.tekst)}</div></div>`).join('')}</div>` : ''
+    const trotsBox = bTrots.length ? `<div class="box lijst"><span class="lab">Waar je trots op was</span>${bTrots.map(x => `<div class="li"><div class="li-k">${fmtKort(x.datum)}</div><div class="li-t">${txt(x.tekst)}</div></div>`).join('')}</div>` : ''
+    const intro = `<p class="intro">${binnen.datum ? `Zo kwam je binnen op ${fmtDate(binnen.datum)}. En zo ga je weg.` : 'Zo kwam je binnen. En zo ga je weg.'}</p>`
+    const PAGINA = 1010
+    if (kopPx + tabelPx + lijstPx(bVragen) + lijstPx(bTrots) <= PAGINA) {
+      pages.push({ label: 'Binnen tegenover nu', html: `<h2>Binnen tegenover nu</h2>${intro}${tabel}${vragenBox}${trotsBox}` })
+    } else if (kopPx + tabelPx + lijstPx(bVragen) <= PAGINA) {
+      pages.push({ label: 'Binnen tegenover nu', html: `<h2>Binnen tegenover nu</h2>${intro}${tabel}${vragenBox}` })
+      pages.push({ label: 'Trots op', html: `<h2>Waar je trots op was</h2><p class="intro">Uit je wekelijkse check-ins.</p>${trotsBox.replace('<span class="lab">Waar je trots op was</span>', '')}` })
+    } else {
+      pages.push({ label: 'Binnen tegenover nu', html: `<h2>Binnen tegenover nu</h2>${intro}${tabel}` })
+      if (bVragen.length) pages.push({ label: 'Intake', html: `<h2>Zo kwam je binnen</h2><p class="intro">Je eigen antwoorden uit de intake.</p>${vragenBox.replace('<span class="lab y">Je kwam binnen met</span>', '')}` })
+      if (bTrots.length) pages.push({ label: 'Trots op', html: `<h2>Waar je trots op was</h2><p class="intro">Uit je wekelijkse check-ins.</p>${trotsBox.replace('<span class="lab">Waar je trots op was</span>', '')}` })
+    }
+  }
 
   // ── 3. Gewicht ──
   pages.push({ label: 'Gewicht', html: `
@@ -266,6 +300,19 @@ h1,h2,h3{font-weight:400}
 .msg-h img{width:12mm;height:12mm;border-radius:50%;object-fit:cover;background:#1c1c1c;flex:none}
 .msg-t{font-size:19px;line-height:1.5;color:#d0d0d0;margin-top:3.4mm}
 .plan .msg-t{margin-top:2.6mm}
+/* Binnen tegenover nu */
+.bn{margin-top:5mm}
+.bn-h,.bn-r{display:grid;grid-template-columns:1fr 46mm 46mm;align-items:center}
+.bn-h{padding-bottom:2mm;border-bottom:1px solid #2a2a2a}
+.bn-h .lab{text-align:right}
+.bn-r{height:22mm;border-bottom:1px solid #1e1e1e}
+.bn-l{font-family:'Anton',sans-serif;font-size:25px;line-height:1.1;text-transform:uppercase}
+.bn-v{font-family:'Anton',sans-serif;font-size:31px;line-height:1;text-align:right;white-space:nowrap;color:#fff}
+.bn-v.oud{color:#8a8a8a}
+.lijst .li{margin-top:3.4mm}
+.lijst .li:first-of-type{margin-top:2.4mm}
+.li-k{font-size:13px;font-weight:800;letter-spacing:.8px;text-transform:uppercase;color:#b0b0b0}
+.li-t{font-size:18px;line-height:1.45;color:#d0d0d0;margin-top:.8mm}
 /* Gewicht */
 .vs{display:flex;gap:3.4mm;margin-top:6mm}
 .vs-k{flex:1;border:1px solid #2a2a2a;padding:4.6mm 4.6mm 5mm}

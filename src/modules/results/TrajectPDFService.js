@@ -41,6 +41,24 @@ function topSetWeight(sets) {
 export default class TrajectPDFService {
   constructor(supabase) { this.supabase = supabase }
 
+  // Intake (hoe de klant binnenkwam) + wat we nu weten: laatste weging en de
+  // "waar ben je trots op"-antwoorden uit de wekelijkse check-ins.
+  async getIntake(clientId) {
+    const sb = this.supabase
+    const KOLOMMEN = 'start_weight, current_weight, goal_weight, target_weight, current_body_fat, target_body_fat, stress_level, sleep_hours, motivation, biggest_obstacle, coaching_expectations, quick_win_2weeks, injuries, intake_slotwoord, coaching_goals_extra, intake_completed_at, coaching_start_date'
+    const [cl, laatste, checkins] = await Promise.all([
+      sb.from('clients').select(KOLOMMEN).eq('id', clientId).maybeSingle().then(r => r, () => ({ data: null })),
+      sb.from('weight_challenge_logs').select('date, weight').eq('client_id', clientId).not('weight', 'is', null)
+        .order('date', { ascending: false }).limit(1).then(r => r, () => ({ data: [] })),
+      sb.from('client_checkins').select('checkin_date, trots_op').eq('client_id', clientId)
+        .not('trots_op', 'is', null).order('checkin_date', { ascending: true }).then(r => r, () => ({ data: [] })),
+    ])
+    const trots = (checkins.data || [])
+      .map(c => ({ datum: c.checkin_date, tekst: String(c.trots_op || '').trim() }))
+      .filter(c => c.tekst.length > 3 && !/^(nvt|n\.v\.t\.?|geen|nee|-)$/i.test(c.tekst))
+    return { client: cl.data || {}, laatsteWeging: (laatste.data || [])[0] || null, trots }
+  }
+
   // Alle voortgangsfoto's gegroepeerd per hoek (voor de fotokiezer in de tab).
   async getPhotoOptions(clientId) {
     const { data: photos } = await this.supabase
