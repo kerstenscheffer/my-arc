@@ -23,6 +23,7 @@ export default function ResultsHub({ db }) {
   const [allClients, setAllClients]         = useState([])
   const [selectedClient, setSelectedClient] = useState(null)
   const [sidebarFilter, setSidebarFilter]     = useState('actief')
+  const [zoek, setZoek]                     = useState('')
   const [data, setData]                     = useState(null)
   const [loading, setLoading]               = useState(false)
   const service                             = useMemo(() => new ResultsService(db.supabase), [db])
@@ -31,10 +32,18 @@ export default function ResultsHub({ db }) {
   useEffect(() => {
     db.getAllClients().then(data => setAllClients(data || [])).catch(console.error)
   }, [db])
-  const filteredSidebarClients              = useMemo(() =>
-    allClients.filter(c => sidebarFilter === 'actief' ? c.status === 'active' : c.status === 'inactive'),
-    [allClients, sidebarFilter]
-  )
+  // Met zoekterm: zoek in álle klanten (actief + inactief), anders per tab
+  const filteredSidebarClients              = useMemo(() => {
+    const q = zoek.trim().toLowerCase()
+    if (q) {
+      const woorden = q.split(/\s+/)
+      return allClients.filter(c => {
+        const tekst = `${c.first_name || ''} ${c.last_name || ''} ${c.email || ''}`.toLowerCase()
+        return woorden.every(w => tekst.includes(w))
+      })
+    }
+    return allClients.filter(c => sidebarFilter === 'actief' ? c.status === 'active' : c.status === 'inactive')
+  }, [allClients, sidebarFilter, zoek])
 
   // Auto-select first client
   useEffect(() => {
@@ -79,6 +88,18 @@ export default function ResultsHub({ db }) {
             </button>
           ))}
         </div>
+        <div style={{ padding: '8px', borderBottom: '1px solid rgba(255,255,255,0.05)', flexShrink: 0, position: 'relative' }}>
+          <input
+            type="text"
+            value={zoek}
+            onChange={e => setZoek(e.target.value)}
+            placeholder="Zoek klant..."
+            style={{ width: '100%', boxSizing: 'border-box', background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '6px', padding: '7px 26px 7px 9px', fontSize: '12px', fontWeight: 700, color: '#fff', outline: 'none' }}
+          />
+          {zoek && (
+            <button onClick={() => setZoek('')} aria-label="Wis zoekterm" style={{ position: 'absolute', right: '12px', top: '50%', transform: 'translateY(-50%)', background: 'none', border: 'none', color: 'rgba(255,255,255,0.5)', cursor: 'pointer', fontSize: '14px', fontWeight: 700, padding: '2px 4px' }}>×</button>
+          )}
+        </div>
         <div style={{ overflowY: 'auto', flex: 1, minHeight: 0 }}>
           {filteredSidebarClients.map(c => {
             const g = GOAL_LABELS[c.primary_goal] || GOAL_LABELS.weight_loss
@@ -94,7 +115,7 @@ export default function ResultsHub({ db }) {
             )
           })}
           {filteredSidebarClients.length === 0 && (
-            <div style={{ padding: '16px 12px', fontSize: '10px', color: 'rgba(255,255,255,0.2)', textAlign: 'center' }}>Geen {sidebarFilter} clients</div>
+            <div style={{ padding: '16px 12px', fontSize: '10px', color: 'rgba(255,255,255,0.2)', textAlign: 'center' }}>{zoek.trim() ? 'Geen klant gevonden' : `Geen ${sidebarFilter} clients`}</div>
           )}
         </div>
       </div>
