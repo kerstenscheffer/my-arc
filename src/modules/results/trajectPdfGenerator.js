@@ -1,15 +1,27 @@
 // src/modules/results/trajectPdfGenerator.js
-// Bouwt de eind-van-traject-PDF (HTML → print → PDF) in de MA COACHING
-// "PREP"-huisstijl: #0a0a0a, rood #E31837, koppen in Anton, tekst in Source Sans 3,
-// vaste A4-pagina's met logo linksboven en paginateller rechtsonder.
+// Bouwt de eind-van-traject-PDF (HTML → print → PDF) in de standaard MA COACHING
+// PDF-opmaak: #0a0a0a, goudgeel #FFD700 als accent, koppen in Anton, tekst in
+// Source Sans 3. Elke pagina heeft bovenaan een foto met label + titel erin,
+// geen kaders: ruimte, dunne rijlijnen en goud/wit/vet/niet-vet doen het werk.
+// Rood alleen voor "slecht" (kracht gelijk of minder).
 // Geen CTA-pagina: dit rapport is voor bestaande klanten.
 
+const GOLD = '#FFD700'
 const RED = '#E31837'
-const YEL = '#FFD700'
-const LOGO = `${typeof window !== 'undefined' ? window.location.origin : ''}/ma-coaching-wit.png`
+const ORIGIN = typeof window !== 'undefined' ? window.location.origin : ''
+const LOGO = `${ORIGIN}/ma-coaching-wit.png`
+const BEELD = {
+  workout: `${ORIGIN}/intro-workout.jpg`,
+  meal: `${ORIGIN}/intro-meal.jpg`,
+  coach: `${ORIGIN}/intro-coach.jpg`,
+}
 // Zelfde avatar als het coach-bericht op de client-home.
 const COACH_PHOTO = 'https://i.ibb.co/mCQzTZrZ/ea169061-c9f1-4b4d-ab88-fc746cbde003.jpg'
-const RIJEN_PER_PAGINA = 8
+
+// Beschikbare hoogte onder de kopfoto tot de voetregel, in px bij 794 px breed.
+const RUIMTE = 800
+const RIJ_PX = 111 // krachtrij 29,4 mm
+const RIJEN_PER_PAGINA = 7
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]))
 const txt = (s) => esc(s).replace(/\n/g, '<br>')
@@ -25,11 +37,14 @@ const fmtKort = (d) => {
 const kort = (s, n) => { const t = String(s ?? '').trim(); return t.length > n ? t.slice(0, n).replace(/\s+\S*$/, '') + '...' : t }
 const weken = (a, b) => Math.max(1, Math.round((new Date(b) - new Date(a)) / (7 * 86400000)))
 const tekenGetal = (n) => (n > 0 ? '+' : '') + num(n)
+const regelsVan = (s, perRegel = 76) => String(s).split('\n').reduce((n, l) => n + Math.max(1, Math.ceil(l.length / perRegel)), 0)
+// Titel met het laatste deel in goud: titel('Jouw traject in', 'cijfers').
+const titel = (wit, goud) => `${esc(wit)}${goud ? ` <em>${esc(goud)}</em>` : ''}`
 
-// Lijngrafiek gewicht: rode lijn, witte start- en eindpunt, grijze min/max.
+// Lijngrafiek gewicht: gouden lijn, witte start- en eindpunt, grijze min/max.
 function gewichtGrafiek(series) {
   if (!series || series.length < 2) return ''
-  const W = 690, H = 250, px = 54, py = 24
+  const W = 690, H = 210, px = 54, py = 20
   const ws = series.map(s => Number(s.weight))
   const min = Math.min(...ws), max = Math.max(...ws)
   const range = max - min || 1
@@ -41,20 +56,21 @@ function gewichtGrafiek(series) {
     <line x1="${px}" y1="${y(min)}" x2="${W - px}" y2="${y(min)}" stroke="#1e1e1e" stroke-width="1"/>
     <text x="${px - 10}" y="${y(max) + 5}" text-anchor="end" fill="#b0b0b0" font-size="14" font-weight="800" font-family="Source Sans 3">${num(max)}</text>
     <text x="${px - 10}" y="${y(min) + 5}" text-anchor="end" fill="#b0b0b0" font-size="14" font-weight="800" font-family="Source Sans 3">${num(min)}</text>
-    <polyline points="${pts}" fill="none" stroke="${RED}" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
+    <polyline points="${pts}" fill="none" stroke="${GOLD}" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
     <circle cx="${x(0)}" cy="${y(ws[0])}" r="7" fill="#fff"/>
     <circle cx="${x(series.length - 1)}" cy="${y(ws[ws.length - 1])}" r="7" fill="#fff"/>
   </svg>`
 }
 
-// Bericht van Kersten: kader met ronde foto, rood label en de tekst.
+// Bericht van Kersten: ronde foto, gouden label, tekst. Geen kader.
 const bericht = (html, label = 'Bericht van Kersten') => `<div class="msg">
-    <div class="msg-h"><img src="${COACH_PHOTO}" alt=""><span class="lab">${esc(label)}</span></div>
-    <div class="msg-t">${html}</div>
+    <img src="${COACH_PHOTO}" alt="">
+    <div class="msg-b"><div class="lab">${esc(label)}</div><div class="msg-t">${html}</div></div>
   </div>`
+const berichtPx = (tekst) => tekst ? 70 + regelsVan(tekst, 68) * 28.5 : 0
 
-// Kleur van de krachtwinst: wit = goed, geel = midden, rood = slecht.
-const krachtKlasse = (pct) => pct == null ? 'rijk' : pct >= 10 ? '' : pct > 0 ? 'midden' : 'rijk'
+// Krachtkleur: goud = 10% of meer, wit = tot 10%, rood = gelijk of minder.
+const krachtKlasse = (pct) => pct == null ? 'rood' : pct >= 10 ? 'goud' : pct > 0 ? '' : 'rood'
 
 export function generateTrajectHTML(data, meta = {}) {
   const { weight, photoPair, angles = {}, strength = [], period } = data || {}
@@ -75,160 +91,150 @@ export function generateTrajectHTML(data, meta = {}) {
   const gemPct = metWinst.length ? Math.round(metWinst.reduce((s, o) => s + o.pct, 0) / metWinst.length) : null
   const sterker = metWinst.filter(o => o.pct > 0).length
 
-  // ── Foto's per hoek ──
+  // ── Foto's ──
   const HOEKEN = [['front', 'Front'], ['side', 'Side'], ['back', 'Back']].filter(([k]) => angles[k]?.before)
   const coverPaar = angles.front?.before
     ? { voor: angles.front.before, na: angles.front.after || angles.front.before }
     : photoPair ? { voor: photoPair.first, na: photoPair.last } : null
+  const startFoto = coverPaar?.voor?.photo_url || BEELD.workout
+  const nuFoto = coverPaar?.na?.photo_url || BEELD.workout
+  const zijFoto = (angles.side?.after || angles.side?.before)?.photo_url || nuFoto
 
   const pages = []
+  // Elke inhoudspagina: { label, titel, foto, pos, html }
+  const pagina = (label, kop, foto, html, pos = 'center 30%') => pages.push({ label, kop, foto, pos, html })
 
   // ── 1. Cover ──
   pages.push({ cover: true, html: `
     <div class="ph">
       ${coverPaar ? `<div class="half l"><img src="${esc(coverPaar.voor.photo_url)}" alt=""></div>
       <div class="half r"><img src="${esc(coverPaar.na.photo_url)}" alt=""></div>
-      <div class="phlab l">Start</div><div class="phlab r">Nu</div>` : ''}
+      <div class="phlab l">Start</div><div class="phlab r">Nu</div>` : `<img class="vol" src="${BEELD.workout}" alt="">`}
       <div class="fade"></div>
     </div>
     <div class="txt">
-      <div class="eyebrow">${aantalWeken ? `${aantalWeken} weken` : 'Transformatie'} met ${esc(voornaam)}</div>
-      <h1>Jouw<br>traject</h1>
-      <p>${t('coverText') ? txt(t('coverText')) : `${esc(naam)}. Van ${esc(periodeStr || 'je start tot nu')}.`}</p>
+      <div class="eyebrow">${aantalWeken ? `${aantalWeken} weken` : 'Transformatie'} <span>met ${esc(voornaam)}</span></div>
+      <h1>Jouw<br><em>traject</em></h1>
+      <p>${t('coverText') ? txt(t('coverText')) : `<b>${esc(naam)}.</b> Van ${esc(periodeStr || 'je start tot nu')}.`}</p>
       <div class="bar"></div>
     </div>` })
 
   // ── 2. Inleiding: jouw traject in cijfers ──
-  const inhoud = [
-    ['Gewicht', 'Je gewicht per week, van start tot nu.'],
-    ...(HOEKEN.length ? [["Foto's", 'Front, side en back. Start naast nu.']] : []),
-    ['Kracht', 'Je meest gedane oefeningen, van startgewicht naar eindgewicht.'],
-    ...(t('journeyText') ? [['Voeding', 'Hoe je binnenkwam en wat we hebben bereikt.']] : []),
-    ...((t('coachText') || t('planText')) ? [['Van je coach', 'Een persoonlijk woord en je plan voor hierna.']] : []),
-  ]
-  pages.push({ label: 'Inleiding', html: `
-    <h2>Jouw traject in cijfers</h2>
-    <p class="intro">${esc(voornaam)}, dit rapport laat zien wat je hebt neergezet. Alles komt uit je eigen logs in de app.</p>
-    <div class="tiles">
-      <div class="tile"><div class="lab">Gewicht</div><div class="n">${weight ? `${tekenGetal(weight.diff)} kg` : '-'}</div><p>${weight ? `Van ${num(weight.first.weight)} naar ${num(weight.last.weight)} kg.` : 'Geen gewicht gelogd.'}</p></div>
-      <div class="tile"><div class="lab">Weken</div><div class="n">${aantalWeken ?? '-'}</div><p>${period ? `Sinds ${fmtKort(period.start)}.` : 'Geen data.'}</p></div>
-      <div class="tile"><div class="lab">Kracht</div><div class="n">${gemPct != null ? `${tekenGetal(gemPct)}%` : '-'}</div><p>${metWinst.length ? `Gemiddeld over ${metWinst.length} oefeningen.` : 'Geen kracht gelogd.'}</p></div>
-    </div>
-    <h3>In dit rapport</h3>
-    <div class="toc">${inhoud.map(([k, d], i) => `<div class="toc-r"><div class="no">${String(i + 1).padStart(2, '0')}</div><div><div class="toc-t">${k}</div><div class="toc-d">${d}</div></div></div>`).join('')}</div>
-    ${t('introText') ? bericht(txt(t('introText'))) : ''}` })
-
-  // ── 2b. Binnen tegenover nu (intake) ──
-  // Hoogtes geschat in px (794 px paginabreedte): ruimte van bovenkant inhoud
-  // tot voetregel ±1010 px. Past alles niet, dan krijgt "trots" een eigen pagina,
-  // en zo nodig ook de intake-citaten.
   const binnen = meta.binnen || {}
+  const inhoud = [
+    ...((binnen.rijen || []).length || (binnen.vragen || []).length ? ['Binnen tegenover nu'] : []),
+    'Gewicht',
+    ...(HOEKEN.length ? ["Foto's"] : []),
+    'Kracht',
+    ...(t('journeyText') ? ['Voeding'] : []),
+    ...((t('coachText') || t('planText')) ? ['Van je coach'] : []),
+  ]
+  pagina('Inleiding', titel('Jouw traject in', 'cijfers'), nuFoto, `
+    <p class="intro"><b>${esc(voornaam)}, dit is wat je hebt neergezet.</b> Alles komt uit je eigen logs in de app.</p>
+    <div class="tiles">
+      <div class="tile"><div class="lab">Gewicht</div><div class="n">${weight ? `${tekenGetal(weight.diff)} <small>kg</small>` : '-'}</div><p>${weight ? `Van <b>${num(weight.first.weight)}</b> naar <b>${num(weight.last.weight)} kg</b>.` : 'Geen gewicht gelogd.'}</p></div>
+      <div class="tile"><div class="lab">Weken</div><div class="n">${aantalWeken ?? '-'}</div><p>${period ? `Sinds <b>${fmtKort(period.start)}</b>.` : 'Geen data.'}</p></div>
+      <div class="tile"><div class="lab">Kracht</div><div class="n">${gemPct != null ? `${tekenGetal(gemPct)}<small>%</small>` : '-'}</div><p>${metWinst.length ? `Gemiddeld over <b>${metWinst.length} oefeningen</b>.` : 'Geen kracht gelogd.'}</p></div>
+    </div>
+    <div class="lab sec">In dit rapport</div>
+    <div class="toc">${inhoud.map((k, i) => `<div class="toc-r"><span class="no">${String(i + 1).padStart(2, '0')}</span><span class="toc-t">${k}</span></div>`).join('')}</div>
+    ${t('introText') ? bericht(txt(t('introText'))) : ''}`)
+
+  // ── 3. Binnen tegenover nu (intake) ──
+  // Past alles niet onder de kopfoto, dan krijgt "trots" een eigen pagina,
+  // en zo nodig ook de intake-citaten.
   const bRijen = binnen.rijen || []
   const bVragen = (binnen.vragen || []).map(v => ({ ...v, tekst: kort(v.tekst, 320) }))
   const bTrots = (binnen.trots || []).map(x => ({ ...x, tekst: kort(x.tekst, 220) }))
   if (bRijen.length || bVragen.length || bTrots.length) {
-    const regelsVan = (s) => String(s).split('\n').reduce((n, l) => n + Math.max(1, Math.ceil(l.length / 76)), 0)
-    const lijstPx = (items) => items.length ? 95 + items.reduce((h, it) => h + 34 + regelsVan(it.tekst) * 27, 0) : 0
-    const kopPx = 110
-    const tabelPx = bRijen.length ? 40 + bRijen.length * 84 : 0
+    const lijstPx = (items) => items.length ? 60 + items.reduce((h, it) => h + 34 + regelsVan(it.tekst) * 27, 0) : 0
+    const introPx = 50
+    const tabelPx = bRijen.length ? 40 + bRijen.length * 76 : 0
     const tabel = bRijen.length ? `<div class="bn">
-      <div class="bn-h"><span></span><span class="lab w">Binnen</span><span class="lab">Nu</span></div>
+      <div class="bn-h"><span></span><span class="lab grijs">Binnen</span><span class="lab">Nu</span></div>
       ${bRijen.map(r => `<div class="bn-r"><div class="bn-l">${esc(r.label)}</div><div class="bn-v oud">${esc(r.binnen || '-')}</div><div class="bn-v">${esc(r.nu)}</div></div>`).join('')}
     </div>` : ''
-    const vragenBox = bVragen.length ? `<div class="box lijst"><span class="lab y">Je kwam binnen met</span>${bVragen.map(v => `<div class="li"><div class="li-k">${esc(v.label)}</div><div class="li-t">${txt(v.tekst)}</div></div>`).join('')}</div>` : ''
-    const trotsBox = bTrots.length ? `<div class="box lijst"><span class="lab">Waar je trots op was</span>${bTrots.map(x => `<div class="li"><div class="li-k">${fmtKort(x.datum)}</div><div class="li-t">${txt(x.tekst)}</div></div>`).join('')}</div>` : ''
-    const intro = `<p class="intro">${binnen.datum ? `Zo kwam je binnen op ${fmtDate(binnen.datum)}. En zo ga je weg.` : 'Zo kwam je binnen. En zo ga je weg.'}</p>`
-    const PAGINA = 1010
-    if (kopPx + tabelPx + lijstPx(bVragen) + lijstPx(bTrots) <= PAGINA) {
-      pages.push({ label: 'Binnen tegenover nu', html: `<h2>Binnen tegenover nu</h2>${intro}${tabel}${vragenBox}${trotsBox}` })
-    } else if (kopPx + tabelPx + lijstPx(bVragen) <= PAGINA) {
-      pages.push({ label: 'Binnen tegenover nu', html: `<h2>Binnen tegenover nu</h2>${intro}${tabel}${vragenBox}` })
-      pages.push({ label: 'Trots op', html: `<h2>Waar je trots op was</h2><p class="intro">Uit je wekelijkse check-ins.</p>${trotsBox.replace('<span class="lab">Waar je trots op was</span>', '')}` })
+    const lijst = (lab, items, sleutel) => `<div class="lijst">${lab ? `<div class="lab sec">${lab}</div>` : ''}${items.map(it => `<div class="li"><div class="li-k">${sleutel(it)}</div><div class="li-t">${txt(it.tekst)}</div></div>`).join('')}</div>`
+    const vragenHtml = (lab) => bVragen.length ? lijst(lab, bVragen, v => esc(v.label)) : ''
+    const trotsHtml = (lab) => bTrots.length ? lijst(lab, bTrots, x => fmtKort(x.datum)) : ''
+    const intro = `<p class="intro">Zo kwam je binnen${binnen.datum ? ` op <b>${fmtDate(binnen.datum)}</b>` : ''}. <b>En zo ga je weg.</b></p>`
+    const kop = titel('Binnen tegenover', 'nu')
+    if (introPx + tabelPx + lijstPx(bVragen) + lijstPx(bTrots) <= RUIMTE) {
+      pagina('Binnen tegenover nu', kop, startFoto, `${intro}${tabel}${vragenHtml('Je kwam binnen met')}${trotsHtml('Waar je trots op was')}`)
+    } else if (introPx + tabelPx + lijstPx(bVragen) <= RUIMTE) {
+      pagina('Binnen tegenover nu', kop, startFoto, `${intro}${tabel}${vragenHtml('Je kwam binnen met')}`)
+      pagina('Trots op', titel('Waar je trots', 'op was'), nuFoto, `<p class="intro">Uit je <b>wekelijkse check-ins</b>.</p>${trotsHtml('')}`)
     } else {
-      pages.push({ label: 'Binnen tegenover nu', html: `<h2>Binnen tegenover nu</h2>${intro}${tabel}` })
-      if (bVragen.length) pages.push({ label: 'Intake', html: `<h2>Zo kwam je binnen</h2><p class="intro">Je eigen antwoorden uit de intake.</p>${vragenBox.replace('<span class="lab y">Je kwam binnen met</span>', '')}` })
-      if (bTrots.length) pages.push({ label: 'Trots op', html: `<h2>Waar je trots op was</h2><p class="intro">Uit je wekelijkse check-ins.</p>${trotsBox.replace('<span class="lab">Waar je trots op was</span>', '')}` })
+      pagina('Binnen tegenover nu', kop, startFoto, `${intro}${tabel}`)
+      if (bVragen.length) pagina('Intake', titel('Zo kwam je', 'binnen'), startFoto, `<p class="intro">Je eigen antwoorden uit <b>de intake</b>.</p>${vragenHtml('')}`)
+      if (bTrots.length) pagina('Trots op', titel('Waar je trots', 'op was'), nuFoto, `<p class="intro">Uit je <b>wekelijkse check-ins</b>.</p>${trotsHtml('')}`)
     }
   }
 
-  // ── 3. Gewicht ──
-  pages.push({ label: 'Gewicht', html: `
-    <h2>Gewicht</h2>
-    <p class="intro">${weight ? `Je startte op ${num(weight.first.weight)} kg en staat nu op ${num(weight.last.weight)} kg.` : 'Er is nog geen gewicht gelogd.'}</p>
-    ${weight ? `<div class="vs">
-      <div class="vs-k"><div class="lab w">Start</div><div class="big">${num(weight.first.weight)} kg</div><div class="sub">${fmtKort(weight.first.date)}</div></div>
-      <div class="vs-k"><div class="lab w">Nu</div><div class="big">${num(weight.last.weight)} kg</div><div class="sub">${fmtKort(weight.last.date)}</div></div>
-      <div class="vs-k rood"><div class="lab">Verschil</div><div class="big">${tekenGetal(weight.diff)} kg</div><div class="sub">in ${weken(weight.first.date, weight.last.date)} weken</div></div>
+  // ── 4. Gewicht ──
+  pagina('Gewicht', titel('Jouw', 'gewicht'), zijFoto, `
+    <p class="intro">${weight ? `Je startte op <b>${num(weight.first.weight)} kg</b> en staat nu op <b>${num(weight.last.weight)} kg</b>.` : 'Er is nog geen gewicht gelogd.'}</p>
+    ${weight ? `<div class="tiles">
+      <div class="tile"><div class="lab grijs">Start</div><div class="n m">${num(weight.first.weight)} <small>kg</small></div><p>${fmtKort(weight.first.date)}</p></div>
+      <div class="tile"><div class="lab grijs">Nu</div><div class="n m">${num(weight.last.weight)} <small>kg</small></div><p>${fmtKort(weight.last.date)}</p></div>
+      <div class="tile"><div class="lab">Verschil</div><div class="n m goud">${tekenGetal(weight.diff)} <small>kg</small></div><p>in <b>${weken(weight.first.date, weight.last.date)} weken</b></p></div>
     </div>
     ${gewichtGrafiek(weight.series)}
-    <div class="box"><span class="lab y">Zo is het gemeten</span><br><b>${weight.series.length} weegmomenten</b> uit je logs in de app, van ${fmtKort(weight.first.date)} tot ${fmtKort(weight.last.date)}.</div>` : ''}
-    ${t('photoText') ? bericht(txt(t('photoText'))) : ''}` })
+    <p class="noot"><b>${weight.series.length} weegmomenten</b> uit je logs in de app, van ${fmtKort(weight.first.date)} tot ${fmtKort(weight.last.date)}.</p>` : ''}
+    ${t('photoText') ? bericht(txt(t('photoText'))) : ''}`)
 
-  // ── 4. Foto's ──
+  // ── 5. Foto's: per hoek een kolom, start boven, nu onder ──
   if (HOEKEN.length) {
-    const kolom = (k) => {
-      const p = angles[k]
-      return [p.before, p.after || p.before]
-    }
-    pages.push({ label: "Foto's", html: `
-    <h2>Foto's</h2>
-    <p class="intro">Links je start, rechts nu. Zelfde hoek, zelfde houding.</p>
-    <div class="fotos">${HOEKEN.map(([k, lbl]) => {
-      const [voor, na] = kolom(k)
-      return `<div class="frij">
+    pagina("Foto's", titel('Start naast', 'nu'), BEELD.workout, `
+    <p class="intro"><b>Boven je start, onder nu.</b> Zelfde hoek, zelfde houding.</p>
+    <div class="fotos k${HOEKEN.length}">${HOEKEN.map(([k, lbl]) => {
+      const voor = angles[k].before, na = angles[k].after || angles[k].before
+      return `<div class="fk">
         <div class="lab">${lbl}</div>
-        <div class="fpaar">
-          <div class="fv"><img src="${esc(voor.photo_url)}" alt=""><div class="fdat">Start. ${fmtKort(voor.photo_date)}</div></div>
-          <div class="fv"><img src="${esc(na.photo_url)}" alt=""><div class="fdat">Nu. ${fmtKort(na.photo_date)}</div></div>
-        </div>
+        <div class="fv"><img src="${esc(voor.photo_url)}" alt=""><div class="fdat">Start <span>${fmtKort(voor.photo_date)}</span></div></div>
+        <div class="fv"><img src="${esc(na.photo_url)}" alt=""><div class="fdat goud">Nu <span>${fmtKort(na.photo_date)}</span></div></div>
       </div>`
-    }).join('')}</div>` , fotos: HOEKEN.length })
+    }).join('')}</div>`, 'center 55%')
   }
 
-  // ── 5. Kracht: ranglijst, 8 rijen per pagina ──
+  // ── 6. Kracht: ranglijst ──
   const krachtRij = (o, i) => `<div class="rk">
       <div class="no">${String(i + 1).padStart(2, '0')}</div>
-      <div class="mid"><div class="nm">${esc(o.name)}</div><div class="ds">${esc(o.spier)}. ${o.count}x gedaan${o.start != null && o.end != null ? `. Van ${num(o.start)} kg` : ''}</div></div>
+      <div class="mid"><div class="nm">${esc(o.name)}</div><div class="ds"><b>${esc(o.spier)}</b>. ${o.count}x gedaan${o.start != null && o.end != null ? `. Van ${num(o.start)} kg` : ''}</div></div>
       <div class="c"><div class="big">${o.end != null ? `${num(o.end)} kg` : '-'}</div><div class="sm">nu</div></div>
       <div class="c ${krachtKlasse(o.pct)}"><div class="big">${o.pct != null ? `${tekenGetal(o.pct)}%` : '-'}</div><div class="sm">${o.kgErbij != null ? `${tekenGetal(o.kgErbij)} kg` : 'geen start'}</div></div>
     </div>`
-  const legenda = `<div class="leg"><span><b>Wit</b> 10% of meer</span><span class="y"><b>Geel</b> tot 10%</span><span class="r"><b>Rood</b> gelijk of minder</span></div>`
+  const legenda = `<div class="leg"><span class="g"><b>Goud</b> 10% of meer</span><span><b>Wit</b> tot 10%</span><span class="r"><b>Rood</b> gelijk of minder</span></div>`
+  const krachtKop = titel('Sterker', 'geworden')
   if (!oefeningen.length) {
-    pages.push({ label: 'Kracht', html: `<h2>Kracht</h2><p class="intro">Er zijn nog geen trainingen gelogd.</p>${t('workoutText') ? bericht(txt(t('workoutText'))) : ''}` })
+    pagina('Kracht', krachtKop, BEELD.workout, `<p class="intro">Er zijn nog geen trainingen gelogd.</p>${t('workoutText') ? bericht(txt(t('workoutText'))) : ''}`)
   } else {
-    // Pagina 1: kop + legenda, en eventueel het bericht. Schat de hoogte van het
-    // bericht (±70 tekens per regel, 28,5 px per regel) en vul de rest met rijen
-    // van 111 px. Ruimte onder de legenda tot de voetregel: ±885 px.
-    const regels = t('workoutText') ? t('workoutText').split('\n').reduce((s, l) => s + Math.max(1, Math.ceil(l.length / 70)), 0) : 0
-    const berichtPx = regels ? 115 + regels * 28.5 : 0
-    const eerste = Math.min(RIJEN_PER_PAGINA - 1, Math.max(1, Math.floor((885 - berichtPx) / 111)))
+    // Eerste pagina: intro + legenda (±95 px) en eventueel het bericht.
+    const eerste = Math.min(RIJEN_PER_PAGINA - 1, Math.max(1, Math.floor((RUIMTE - 95 - berichtPx(t('workoutText'))) / RIJ_PX)))
     const delen = [oefeningen.slice(0, eerste)]
     for (let i = eerste; i < oefeningen.length; i += RIJEN_PER_PAGINA) delen.push(oefeningen.slice(i, i + RIJEN_PER_PAGINA))
     delen.forEach((deel, d) => {
       const start = d === 0 ? 0 : eerste + (d - 1) * RIJEN_PER_PAGINA
-      pages.push({ label: `Kracht ${String(start + 1).padStart(2, '0')} tot ${String(start + deel.length).padStart(2, '0')}`, html: `
-    ${d === 0 ? `<h2>Kracht</h2>
-    <p class="intro">${sterker} van de ${metWinst.length} oefeningen ben je sterker geworden. Gesorteerd op procent sterker.</p>
+      pagina('Kracht', krachtKop, BEELD.workout, `
+    ${d === 0 ? `<p class="intro"><b>${sterker} van de ${metWinst.length} oefeningen</b> ben je sterker geworden. Gesorteerd op procent sterker.</p>
     ${legenda}
-    ${t('workoutText') ? bericht(txt(t('workoutText'))) : ''}` : `<h2>Kracht</h2>`}
-    <div class="rks">${deel.map((o, i) => krachtRij(o, start + i)).join('')}</div>` })
+    ${t('workoutText') ? bericht(txt(t('workoutText'))) : ''}` : `<p class="intro">Plek <b>${start + 1} tot ${start + deel.length}</b> van ${oefeningen.length}.</p>`}
+    <div class="rks">${deel.map((o, i) => krachtRij(o, start + i)).join('')}</div>`, 'center 40%')
     })
   }
 
-  // ── 6. Voeding ──
+  // ── 7. Voeding ──
   if (t('journeyText')) {
-    pages.push({ label: 'Voeding', html: `
-    <h2>Voeding</h2>
-    <p class="intro">Hoe je binnenkwam en wat we samen hebben bereikt.</p>
-    ${bericht(txt(t('journeyText')))}` })
+    pagina('Voeding', titel('Jouw', 'voeding'), BEELD.meal, `
+    <p class="intro"><b>Hoe je binnenkwam</b> en wat we samen hebben bereikt.</p>
+    ${bericht(txt(t('journeyText')))}`, 'center 50%')
   }
 
-  // ── 7. Van je coach ──
+  // ── 8. Van je coach ──
   if (t('coachText') || t('planText')) {
-    pages.push({ label: 'Van je coach', html: `
-    <h2>Van je coach</h2>
+    pagina('Van je coach', titel('Van je', 'coach'), BEELD.coach, `
     ${t('coachText') ? bericht(txt(t('coachText'))) : ''}
-    ${t('planText') ? `<div class="box plan"><span class="lab">Jouw plan voor hierna</span><div class="msg-t">${txt(t('planText'))}</div></div>` : ''}` })
+    ${t('planText') ? `<div class="plan"><div class="lab sec">Jouw plan voor hierna</div><div class="msg-t">${txt(t('planText'))}</div></div>` : ''}`, 'center 25%')
   }
 
   const totaal = pages.length
@@ -240,7 +246,9 @@ export function generateTrajectHTML(data, meta = {}) {
       <div class="ft"><div class="flogo"></div><span>${nr(i)}</span></div>
     </div>`
     : `<div class="page">
-      <div class="top"><div class="brand"></div><div class="toplab">${esc(p.label)}</div></div>
+      <div class="kop"><img src="${esc(p.foto)}" alt="" style="object-position:${p.pos}"><div class="fade"></div>
+        <div class="kop-t"><div class="lab">${esc(p.label)}</div><h2>${p.kop}</h2></div></div>
+      <div class="top"><div class="brand"></div><div class="toplab">Traject ${esc(voornaam)}</div></div>
       <div class="pg">${p.html}</div>
       <div class="ft"><div class="flogo"></div><span>${nr(i)}</span></div>
     </div>`).join('\n')
@@ -255,92 +263,98 @@ html,body{-webkit-print-color-adjust:exact;print-color-adjust:exact}
 body{background:#161616;color:#fff;font-family:'Source Sans 3',system-ui,sans-serif;padding:6mm 0}
 .page{position:relative;width:210mm;height:297mm;background:#0a0a0a;overflow:hidden;margin:0 auto 6mm;page-break-after:always}
 .page:last-child{page-break-after:auto}
-.dl-btn{position:fixed;top:14px;right:14px;z-index:99;background:${RED};color:#fff;border:none;border-radius:8px;padding:12px 18px;font:800 13px 'Source Sans 3',sans-serif;letter-spacing:.6px;text-transform:uppercase;cursor:pointer}
+.dl-btn{position:fixed;top:14px;right:14px;z-index:99;background:${GOLD};color:#0a0a0a;border:none;border-radius:8px;padding:12px 18px;font:800 13px 'Source Sans 3',sans-serif;letter-spacing:.6px;text-transform:uppercase;cursor:pointer}
 @media print{body{background:#0a0a0a;padding:0}.page{margin:0}.dl-btn{display:none}}
 h1,h2,h3{font-weight:400}
+em{font-style:normal;color:${GOLD}}
+b{font-weight:700;color:#fff}
 .top{position:absolute;top:6.4mm;left:12mm;right:12mm;display:flex;justify-content:space-between;align-items:flex-start;z-index:3}
 .brand{width:13.4mm;height:12mm;background:url(${LOGO}) left top/contain no-repeat}
-.toplab{margin-top:2.6mm;font-size:11px;font-weight:800;letter-spacing:2px;text-transform:uppercase;color:#8a8a8a}
+.toplab{margin-top:2.6mm;font-size:11px;font-weight:800;letter-spacing:2px;text-transform:uppercase;color:#d0d0d0;text-shadow:0 1px 8px rgba(0,0,0,.7)}
 .ft{position:absolute;bottom:4.6mm;left:12mm;right:12mm;display:flex;justify-content:space-between;align-items:flex-end;font-size:10.5px;font-weight:800;letter-spacing:2.2px;text-transform:uppercase;color:#666}
 .flogo{width:5.6mm;height:5mm;background:url(${LOGO}) left bottom/contain no-repeat;opacity:.5}
-.lab{font-size:13px;font-weight:800;letter-spacing:1.8px;text-transform:uppercase;color:${RED}}
-.lab.y{color:${YEL}}
-.lab.w{color:#fff}
+.lab{font-size:13px;font-weight:800;letter-spacing:1.8px;text-transform:uppercase;color:${GOLD}}
+.lab.grijs{color:#b0b0b0}
+.lab.sec{margin-top:7mm}
 /* Cover */
 .cover .ph{position:absolute;top:0;left:0;right:0;height:210mm;background:#1b1512}
 .cover .half{position:absolute;top:0;bottom:0;width:50%;overflow:hidden}
 .cover .half.l{left:0}.cover .half.r{right:0;border-left:2px solid #0a0a0a}
-.cover .half img{width:100%;height:100%;object-fit:cover;object-position:center top;display:block}
+.cover .half img,.cover .vol{width:100%;height:100%;object-fit:cover;object-position:center top;display:block}
 .cover .phlab{position:absolute;top:24mm;z-index:2;font-size:15px;font-weight:800;letter-spacing:3px;text-transform:uppercase;text-shadow:0 2px 10px rgba(0,0,0,.7)}
-.cover .phlab.l{left:12mm}.cover .phlab.r{left:calc(50% + 6mm)}
-.cover .ph .fade{position:absolute;inset:0;background:linear-gradient(180deg,rgba(10,10,10,.34) 0%,rgba(10,10,10,.12) 16%,rgba(10,10,10,.5) 36%,rgba(10,10,10,.74) 52%,rgba(10,10,10,.9) 76%,#0a0a0a 100%)}
+.cover .phlab.l{left:12mm}.cover .phlab.r{left:calc(50% + 6mm);color:${GOLD}}
+.cover .ph .fade,.kop .fade{position:absolute;inset:0;background:linear-gradient(180deg,rgba(10,10,10,.34) 0%,rgba(10,10,10,.12) 16%,rgba(10,10,10,.5) 36%,rgba(10,10,10,.74) 52%,rgba(10,10,10,.9) 76%,#0a0a0a 100%)}
 .cover .txt{position:absolute;left:0;right:0;top:115mm;text-align:center;padding:0 12mm}
-.cover .eyebrow{font-size:15px;font-weight:800;letter-spacing:3px;color:${RED};text-transform:uppercase}
+.cover .eyebrow{font-size:15px;font-weight:800;letter-spacing:3px;color:${GOLD};text-transform:uppercase}
+.cover .eyebrow span{color:#fff;font-weight:400}
 .cover h1{font-family:'Anton',sans-serif;font-size:118px;line-height:1.02;text-transform:uppercase;margin-top:4mm;text-shadow:0 2px 18px rgba(0,0,0,.55)}
 .cover p{font-size:20.5px;line-height:1.5;color:#d6d6d6;margin:6mm auto 0;max-width:150mm}
-.cover .bar{width:16mm;height:2px;background:${RED};margin:8mm auto 0}
-/* Inhoudspagina's */
-.pg{padding:20mm 12mm 0}
-.pg h2{font-family:'Anton',sans-serif;font-size:38px;text-transform:uppercase;line-height:1.08}
-.pg .intro{font-size:19px;line-height:1.45;color:#d0d0d0;margin-top:2.4mm}
-.pg h3{font-family:'Anton',sans-serif;font-size:24px;text-transform:uppercase;margin-top:7mm}
-.tiles{display:flex;gap:3.4mm;margin-top:6mm}
-.tile{flex:1;border:1px solid #2a2a2a;padding:4.6mm 4.6mm 5mm}
-.tile .n{font-family:'Anton',sans-serif;font-size:54px;line-height:1;margin-top:3mm;white-space:nowrap}
-.tile p{font-size:18px;line-height:1.4;color:#d0d0d0;margin-top:3mm}
-.toc{margin-top:2mm}
-.toc-r{display:flex;align-items:center;padding:3.6mm 0;border-bottom:1px solid #1e1e1e}
-.toc-r .no{font-family:'Anton',sans-serif;font-size:28px;color:${RED};width:16mm;flex:none}
-.toc-t{font-family:'Anton',sans-serif;font-size:25px;line-height:1.1;text-transform:uppercase}
-.toc-d{font-size:17.5px;color:#bdbdbd;margin-top:1mm}
-.box{margin-top:6mm;border:1px solid #2a2a2a;padding:4.6mm 5mm 5mm;font-size:18px;line-height:1.5;color:#d0d0d0}
-.box b{color:#fff;font-weight:800}
-.msg{margin-top:6mm;border:1px solid #2a2a2a;padding:4.6mm 5mm 5mm}
-.msg-h{display:flex;align-items:center;gap:3.4mm}
-.msg-h img{width:12mm;height:12mm;border-radius:50%;object-fit:cover;background:#1c1c1c;flex:none}
-.msg-t{font-size:19px;line-height:1.5;color:#d0d0d0;margin-top:3.4mm}
-.plan .msg-t{margin-top:2.6mm}
+.cover .bar{width:16mm;height:2px;background:${GOLD};margin:8mm auto 0}
+/* Kopfoto op elke inhoudspagina */
+.kop{position:absolute;top:0;left:0;right:0;height:66mm;overflow:hidden;background:#1b1512}
+.kop img{width:100%;height:100%;object-fit:cover;display:block}
+.kop .fade{background:linear-gradient(180deg,rgba(10,10,10,.45) 0%,rgba(10,10,10,.2) 30%,rgba(10,10,10,.7) 70%,#0a0a0a 100%)}
+.kop-t{position:absolute;left:12mm;right:12mm;bottom:5mm;z-index:2}
+.kop-t h2{font-family:'Anton',sans-serif;font-size:40px;line-height:1.05;text-transform:uppercase;margin-top:1.6mm;text-shadow:0 2px 14px rgba(0,0,0,.6)}
+/* Inhoud */
+.pg{position:absolute;top:70mm;left:12mm;right:12mm}
+.pg .intro{font-size:19px;line-height:1.45;color:#d0d0d0}
+.tiles{display:flex;gap:6mm;margin-top:6mm}
+.tile{flex:1;padding-top:3.4mm;border-top:2px solid ${GOLD}}
+.tile .n{font-family:'Anton',sans-serif;font-size:54px;line-height:1;margin-top:2.6mm;white-space:nowrap}
+.tile .n.m{font-size:44px}
+.tile .n small{font-size:.5em;color:#b0b0b0;margin-left:1mm}
+.tile .n.goud{color:${GOLD}}
+.tile p{font-size:18px;line-height:1.4;color:#bdbdbd;margin-top:2.4mm}
+.toc{display:grid;grid-template-columns:1fr 1fr;column-gap:6mm;margin-top:1.4mm}
+.toc-r{display:flex;align-items:baseline;gap:4mm;padding:2.6mm 0;border-bottom:1px solid #1e1e1e}
+.toc-r .no{font-family:'Anton',sans-serif;font-size:22px;color:${GOLD};width:9mm}
+.toc-t{font-family:'Anton',sans-serif;font-size:22px;text-transform:uppercase}
+.msg{display:flex;gap:4mm;align-items:flex-start;margin-top:7mm}
+.msg img{width:13mm;height:13mm;border-radius:50%;object-fit:cover;background:#1c1c1c;flex:none;border:2px solid ${GOLD}}
+.msg-b{flex:1;min-width:0;padding-top:.6mm}
+.msg-t{font-size:19px;line-height:1.5;color:#d0d0d0;margin-top:1.8mm}
+.plan .msg-t{margin-top:2mm}
+.noot{font-size:17px;color:#bdbdbd;margin-top:2mm}
 /* Binnen tegenover nu */
-.bn{margin-top:5mm}
+.bn{margin-top:4mm}
 .bn-h,.bn-r{display:grid;grid-template-columns:1fr 46mm 46mm;align-items:center}
-.bn-h{padding-bottom:2mm;border-bottom:1px solid #2a2a2a}
+.bn-h{padding-bottom:2mm}
 .bn-h .lab{text-align:right}
-.bn-r{height:22mm;border-bottom:1px solid #1e1e1e}
+.bn-r{height:20mm;border-bottom:1px solid #1e1e1e}
 .bn-l{font-family:'Anton',sans-serif;font-size:25px;line-height:1.1;text-transform:uppercase}
-.bn-v{font-family:'Anton',sans-serif;font-size:31px;line-height:1;text-align:right;white-space:nowrap;color:#fff}
+.bn-v{font-family:'Anton',sans-serif;font-size:31px;line-height:1;text-align:right;white-space:nowrap;color:${GOLD}}
 .bn-v.oud{color:#8a8a8a}
 .lijst .li{margin-top:3.4mm}
-.lijst .li:first-of-type{margin-top:2.4mm}
-.li-k{font-size:13px;font-weight:800;letter-spacing:.8px;text-transform:uppercase;color:#b0b0b0}
-.li-t{font-size:18px;line-height:1.45;color:#d0d0d0;margin-top:.8mm}
+.li-k{font-size:13px;font-weight:800;letter-spacing:.8px;text-transform:uppercase;color:#fff}
+.li-t{font-size:18px;line-height:1.45;color:#bdbdbd;margin-top:.6mm}
 /* Gewicht */
-.vs{display:flex;gap:3.4mm;margin-top:6mm}
-.vs-k{flex:1;border:1px solid #2a2a2a;padding:4.6mm 4.6mm 5mm}
-.vs-k.rood{border-color:${RED}}
-.vs-k .big{font-family:'Anton',sans-serif;font-size:44px;line-height:1;margin-top:3mm;white-space:nowrap}
-.vs-k .sub{font-size:17px;color:#bdbdbd;margin-top:2.4mm}
 .chart{display:block;margin-top:6mm}
 /* Foto's */
-.fotos{margin-top:4mm}
-.frij{margin-top:4mm}
-.fpaar{display:flex;gap:2mm;margin-top:2mm}
-.fv{flex:1;position:relative;height:66mm;overflow:hidden;background:#1c1c1c;border-radius:2.2mm}
+.fotos{display:flex;gap:3mm;margin-top:5mm}
+.fk{flex:1;min-width:0}
+.fk .lab{margin-bottom:2mm}
+.fv{position:relative;height:84mm;overflow:hidden;background:#1c1c1c;border-radius:2.2mm;margin-bottom:3mm}
+.fotos.k1 .fv,.fotos.k2 .fv{height:84mm}
 .fv img{width:100%;height:100%;object-fit:cover;object-position:center top;display:block}
-.fdat{position:absolute;left:0;right:0;bottom:0;padding:6mm 3mm 2.4mm;background:linear-gradient(180deg,rgba(10,10,10,0),rgba(10,10,10,.85));font-size:13px;font-weight:800;letter-spacing:.8px;text-transform:uppercase;text-shadow:0 1px 6px rgba(0,0,0,.6)}
+.fdat{position:absolute;left:0;right:0;bottom:0;padding:7mm 3mm 2.4mm;background:linear-gradient(180deg,rgba(10,10,10,0),rgba(10,10,10,.85));font-size:15px;font-weight:800;letter-spacing:1px;text-transform:uppercase}
+.fdat span{font-weight:400;letter-spacing:.4px;color:#d0d0d0;margin-left:1.4mm;font-size:13px}
+.fdat.goud{color:${GOLD}}
 /* Kracht */
-.leg{display:flex;gap:6mm;margin-top:3mm;font-size:17px;color:#d0d0d0}
-.leg b{font-weight:800;color:#fff}.leg .y b{color:${YEL}}.leg .r b{color:${RED}}
-.rks{margin-top:3mm}
+.leg{display:flex;gap:6mm;margin-top:3mm;font-size:17px;color:#bdbdbd}
+.leg b{font-weight:800}.leg .g b{color:${GOLD}}.leg .r b{color:${RED}}
+.rks{margin-top:2mm}
 .rk{display:flex;align-items:center;height:29.4mm;border-bottom:1px solid #1e1e1e}
 .rk .no{font-family:'Anton',sans-serif;font-size:28px;color:#3a3a3a;width:14mm;flex:none}
 .rk .mid{flex:1;min-width:0}
 .rk .nm{font-family:'Anton',sans-serif;font-size:25px;line-height:1.1;text-transform:uppercase;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .rk .ds{font-size:17.5px;color:#bdbdbd;margin-top:1.4mm;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rk .ds b{color:#fff}
 .rk .c{width:30mm;flex:none;text-align:right}
 .rk .big{font-family:'Anton',sans-serif;font-size:31px;line-height:1;color:#fff;white-space:nowrap}
 .rk .sm{font-size:13px;font-weight:800;letter-spacing:.8px;text-transform:uppercase;color:#b0b0b0;margin-top:2.2mm;white-space:nowrap}
-.rk .c.midden .big,.rk .c.midden .sm{color:${YEL}}
-.rk .c.rijk .big,.rk .c.rijk .sm{color:${RED}}
+.rk .c.goud .big,.rk .c.goud .sm{color:${GOLD}}
+.rk .c.rood .big,.rk .c.rood .sm{color:${RED}}
 </style></head><body>
 <button class="dl-btn" onclick="window.print()">Download PDF</button>
 ${body}
