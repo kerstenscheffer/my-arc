@@ -160,14 +160,14 @@ export function generateTrajectHTML(data, meta = {}) {
     const intro = `<p class="intro">Zo kwam je binnen${binnen.datum ? ` op <b>${fmtDate(binnen.datum)}</b>` : ''}. <b>En zo ga je weg.</b></p>`
     const kop = titel('Binnen tegenover', 'nu')
     if (introPx + tabelPx + lijstPx(bVragen) + lijstPx(bTrots) <= RUIMTE) {
-      pagina('Binnen tegenover nu', kop, startFoto, `${intro}${tabel}${vragenHtml('Je kwam binnen met')}${trotsHtml('Waar je trots op was')}`)
+      pagina('Intake', kop, startFoto, `${intro}${tabel}${vragenHtml('Je kwam binnen met')}${trotsHtml('Waar je trots op was')}`)
     } else if (introPx + tabelPx + lijstPx(bVragen) <= RUIMTE) {
-      pagina('Binnen tegenover nu', kop, startFoto, `${intro}${tabel}${vragenHtml('Je kwam binnen met')}`)
-      pagina('Trots op', titel('Waar je trots', 'op was'), nuFoto, `<p class="intro">Uit je <b>wekelijkse check-ins</b>.</p>${trotsHtml('')}`)
+      pagina('Intake', kop, startFoto, `${intro}${tabel}${vragenHtml('Je kwam binnen met')}`)
+      pagina('Check-ins', titel('Waar je trots', 'op was'), nuFoto, `<p class="intro">Uit je <b>wekelijkse check-ins</b>.</p>${trotsHtml('')}`)
     } else {
-      pagina('Binnen tegenover nu', kop, startFoto, `${intro}${tabel}`)
+      pagina('Intake', kop, startFoto, `${intro}${tabel}`)
       if (bVragen.length) pagina('Intake', titel('Zo kwam je', 'binnen'), startFoto, `<p class="intro">Je eigen antwoorden uit <b>de intake</b>.</p>${vragenHtml('')}`)
-      if (bTrots.length) pagina('Trots op', titel('Waar je trots', 'op was'), nuFoto, `<p class="intro">Uit je <b>wekelijkse check-ins</b>.</p>${trotsHtml('')}`)
+      if (bTrots.length) pagina('Check-ins', titel('Waar je trots', 'op was'), nuFoto, `<p class="intro">Uit je <b>wekelijkse check-ins</b>.</p>${trotsHtml('')}`)
     }
   }
 
@@ -232,7 +232,7 @@ export function generateTrajectHTML(data, meta = {}) {
 
   // ── 8. Van je coach ──
   if (t('coachText') || t('planText')) {
-    pagina('Van je coach', titel('Van je', 'coach'), BEELD.coach, `
+    pagina('Afsluiting', titel('Van je', 'coach'), BEELD.coach, `
     ${t('coachText') ? bericht(txt(t('coachText'))) : ''}
     ${t('planText') ? `<div class="plan"><div class="lab sec">Jouw plan voor hierna</div><div class="msg-t">${txt(t('planText'))}</div></div>` : ''}`, 'center 25%')
   }
