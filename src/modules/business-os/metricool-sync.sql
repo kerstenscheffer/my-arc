@@ -116,3 +116,13 @@ begin
   return n;
 end $$;
 revoke all on function public.content_koppel_ig() from public, anon, authenticated;
+
+-- 4. Stand van de sync zelf (28 nov 2026). content_items.updated_at verandert alleen als er
+-- in Metricool iets wijzigt en zegt dus niet of de sync loopt: op 28 nov leek hij daardoor
+-- stil te staan terwijl hij elk kwartier draaide. Het script zet na elke ronde de stand hier:
+-- tijd, gelukt (laatste geslaagde ronde), posts, nieuw/bijgewerkt/weg, fout, soort, sinds.
+-- Alleen een kolom erbij; de hartslag van de PA (coach_id, laatst_gezien) blijft ongewijzigd.
+alter table public.business_os_pa_status add column if not exists metricool_sync jsonb;
+
+comment on column public.business_os_pa_status.metricool_sync is
+  'Stand van de Metricool-sync naar de contentkalender, gezet door scripts/metricool-kalender.mjs na elke ronde (elke 15 min als de Mac wakker is). tijd = laatste ronde, gelukt = laatste geslaagde ronde, posts = aantal Instagram-posts uit Metricool, nieuw/bijgewerkt/weg = wat die ronde wijzigde, fout = melding (null als het goed ging), soort = inlog / koppeling / claude / aanroep / fout, sinds = begin van de storing. content_items.updated_at zegt NIET of de sync loopt: die verandert alleen als er in Metricool iets wijzigt.';

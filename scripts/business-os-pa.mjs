@@ -1370,6 +1370,9 @@ async function planZoomSync() {
 // achter elkaar echt mislukt: een uur wachten, zodat een kapotte koppeling niet
 // elk kwartier geld kost. Sliep de Mac tijdens de run (code 2, slaap:true), dan
 // is dat geen fout: na 2 min opnieuw. Fouten in app_fouten (metricool-kalender).
+// 28 nov 2026: het script zet op_rij zelf. Een fout vóór de aanroep van Metricool
+// (Claude uitgelogd, koppeling niet geladen; soort in laatste.json) blijft op 1 en
+// wordt dus elk kwartier opnieuw geprobeerd, zonder het uur wachten.
 const MC_LAATSTE = path.join(os.homedir(), 'Gino', 'metricool-sync', 'laatste.json')
 const mcSync = { bezig: false, nietVoor: 0 }
 async function planMetricool() {

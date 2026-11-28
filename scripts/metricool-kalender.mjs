@@ -5,6 +5,7 @@
 //                                                        zelfde bijwerken op eerder opgehaalde uitvoer
 //   --bewaar                                             ruwe uitvoer van elke aanroep in ~/Gino/metricool-sync/diagnose/
 //                                                        (van een mislukte aanroep altijd: laatste-fout.jsonl of laatste-slaap.jsonl)
+//   --werkmap <map>                                      laatste.json en diagnose/ in een andere map (proefronde)
 //
 // Per Instagram-post één rij in content_items, match op metricool_post_id. Metricool is leidend voor datum, tijd,
 // type, hook, woord, link en stand. De titel volgt alleen als hij nog gelijk is aan de hook, dus de titel van een
@@ -25,6 +26,17 @@
 // Stand 'melding' (23 nov 2026): een post met automatisch plaatsen uit krijgt bij Metricool PUBLISHED zodra de
 // herinnering is verstuurd, zonder Instagram-link. Dat is niet gepost. De rij wordt pas gepost als de
 // Instagram-sync de post echt ziet (content_koppel_ig).
+//
+// Soort fout (28 nov 2026): van 26 nov 19:30 tot 28 nov 06:23 was Claude zelf op de Mac uitgelogd. Het script
+// noemde dat "koppeling verbond niet op tijd", dus er werd bij Metricool gezocht. Nu staat erbij wat het was:
+//   inlog      Claude op de Mac kan niet inloggen (herstel: Terminal, claude, /login)
+//   koppeling  Claude werkt, maar de Metricool-tool is in deze aanroep niet geladen (meestal haperend internet)
+//   claude     een andere fout van Claude vóór de aanroep (limiet, storing, gestopt zonder antwoord)
+//   aanroep    Metricool is aangeroepen en gaf een fout of niets leesbaars
+// inlog, koppeling en claude kosten (bijna) niets: de PA probeert ze elke ronde opnieuw (op_rij blijft 1), met
+// hoogstens één rij per uur in app_fouten. De stand van elke ronde staat ook in de database
+// (business_os_pa_status.metricool_sync): content_items verandert alleen als er in Metricool iets wijzigt en
+// zegt dus niet of de sync loopt.
 
 import { spawn } from 'node:child_process'
 import { StringDecoder } from 'node:string_decoder'
@@ -33,9 +45,15 @@ import os from 'node:os'
 import path from 'node:path'
 import { createClient } from '@supabase/supabase-js'
 
+const args = process.argv.slice(2)
+const optie = (n) => { const i = args.indexOf(n); return i < 0 ? null : args[i + 1] }
+
 const REPO = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..')
-const WERKMAP = path.join(os.homedir(), 'Gino', 'metricool-sync')
+const WERKMAP = optie('--werkmap') || path.join(os.homedir(), 'Gino', 'metricool-sync') // --werkmap: proefronde naast de echte stand
 const DIAGNOSE = path.join(WERKMAP, 'diagnose')
+const LAATSTE = path.join(WERKMAP, 'laatste.json')
+const GRATIS = ['inlog', 'koppeling', 'claude'] // fouten vóór de aanroep van Metricool: elke ronde opnieuw proberen
+const INLOG_RE = /authenticat|oauth|\/login|not logged in|invalid api key/i
 const COACH = '5a0135ac-3188-499d-8682-ed6a179e5541'
 const MERK = '6149311'
 const TZ = 'Europe/Amsterdam'
@@ -44,9 +62,7 @@ const DAGEN_VOORUIT = 60
 const DAGEN_TERUG = 3 // alleen bestaande rijen: zo komt een post die geplaatst is terwijl de Mac sliep alsnog op gepost
 const DAGEN_VERDER = 400 // verschoven buiten het venster is niet verdwenen
 
-const args = process.argv.slice(2)
 const bestanden = args.flatMap((a, i) => (a === '--bestand' ? [args[i + 1]] : []))
-const optie = (n) => { const i = args.indexOf(n); return i < 0 ? null : args[i + 1] }
 const droog = args.includes('--droog')
 const bewaar = args.includes('--bewaar') // ook van gelukte aanroepen de ruwe uitvoer bewaren (diagnose/)
 
@@ -182,13 +198,17 @@ function eenRonde(van, tot) {
       // Liep de klok tijdens (of vlak voor) deze ronde vooruit, of duurde hij langer dan de timer toelaat: de Mac sliep.
       const sliep = klokSprong >= begin - 3 * 60 * 1000 || Date.now() - begin > MAX_RONDE + 60000
       const ids = new Set()
-      let posts = null, fout = null, kosten = 0
+      let posts = null, fout = null, kosten = 0, eind = null, gezocht = 0
       const ruw = Buffer.concat(delen).toString('utf8')
       for (const regel of ruw.split('\n')) {
         let r
         try { r = JSON.parse(regel) } catch { continue }
-        if (r.type === 'result') kosten = r.total_cost_usd || 0
-        if (r.type === 'assistant') for (const c of r.message?.content || []) if (c.type === 'tool_use' && c.name === TOOL) ids.add(c.id)
+        if (r.type === 'result') { kosten = r.total_cost_usd || 0; eind = r }
+        if (r.type === 'assistant') for (const c of r.message?.content || []) {
+          if (c.type !== 'tool_use') continue
+          if (c.name === TOOL) ids.add(c.id)
+          else if (c.name === 'ToolSearch') gezocht++
+        }
         if (r.type !== 'user' || !Array.isArray(r.message?.content)) continue
         for (const c of r.message.content) {
           if (c.type !== 'tool_result' || !ids.has(c.tool_use_id)) continue
@@ -206,16 +226,34 @@ function eenRonde(van, tot) {
       // bestand per soort (laatste-fout, laatste-slaap), zodat de map niet volloopt. "Te groot" is geen fout:
       // dan halveert haal() het venster.
       const teGroot = !posts && /exceeds|maximum allowed|too large/i.test(fout || '')
+      // Waarom er geen posts zijn. Geen aanroep van de tool betekent niet vanzelf dat de koppeling traag was:
+      // van 26 tot 28 nov 2026 was Claude zelf uitgelogd en stopte de aanroep na 1 seconde, zonder één ToolSearch.
+      const seconden = Math.round((Date.now() - begin) / 1000)
+      const stderr = Buffer.concat(mis2).toString('utf8')
+      const eindTekst = String(eind?.result || '').replace(/\s+/g, ' ').trim()
+      let soort = null
+      if (!posts) {
+        if (fout) soort = 'aanroep' // Metricool gaf zelf een fout terug (ook "te groot")
+        else if (sliep) { soort = 'slaap'; fout = 'Metricool niet bereikt (de Mac sliep)' }
+        else if (eind?.is_error && INLOG_RE.test(eindTekst)) {
+          soort = 'inlog'
+          fout = `Claude op de Mac kan niet inloggen (${eindTekst.slice(0, 120)}). Blijft dit staan: Terminal openen, claude typen, daarna /login.`
+        } else if (eind?.is_error) { soort = 'claude'; fout = `Claude gaf een fout voordat Metricool werd aangeroepen: ${eindTekst.slice(0, 200) || 'geen melding'}` }
+        else if (ids.size) { soort = 'aanroep'; fout = 'Metricool niet bereikt (aanroep gaf geen uitvoer)' }
+        else if (!eind) { soort = 'claude'; fout = `Claude stopte na ${seconden} s zonder antwoord${stderr.trim() ? `: ${stderr.trim().slice(-150)}` : ''}` }
+        else {
+          soort = 'koppeling'
+          fout = `Metricool-koppeling niet geladen in Claude (${gezocht} keer gezocht, tool niet gevonden). Meestal haperend internet op de Mac. Blijft dit uren staan: claude.ai, Instellingen, Connectors, Metricool opnieuw verbinden.`
+        }
+      }
       if ((!posts && !teGroot) || bewaar) {
         try {
           fs.mkdirSync(DIAGNOSE, { recursive: true })
           fs.writeFileSync(path.join(DIAGNOSE, bewaar ? `${posts ? 'goed' : 'fout'}-${van}-${tot}.jsonl` : sliep ? 'laatste-slaap.jsonl' : 'laatste-fout.jsonl'),
-            `${ruw.slice(-300000)}\n${JSON.stringify({ stderr: Buffer.concat(mis2).toString('utf8').slice(-4000), fout, sliep, seconden: Math.round((Date.now() - begin) / 1000) })}\n`)
+            `${ruw.slice(-300000)}\n${JSON.stringify({ stderr: stderr.slice(-4000), fout, soort, sliep, seconden })}\n`)
         } catch { /* alleen hulp bij zoeken */ }
       }
-      // Zonder aanroep van de tool was de koppeling niet op tijd verbonden; met aanroep kwam er niets leesbaars terug.
-      const reden = sliep ? 'de Mac sliep' : ids.size ? 'aanroep gaf geen uitvoer' : 'tool niet geladen, koppeling verbond niet op tijd'
-      klaar({ posts, fout: posts ? null : (fout || `Metricool niet bereikt (${reden})`), kosten, sliep })
+      klaar({ posts, fout, soort, kosten, sliep })
     })
   })
 }
@@ -229,7 +267,8 @@ async function haal(van, tot, stand) {
     const teGroot = !r.posts && /exceeds|maximum allowed|too large/i.test(r.fout)
     // Eén losse misser (23 nov: de koppeling was nog niet verbonden terwijl de Mac wakker was) is geen reden
     // om de hele run weg te gooien: tot twee keer opnieuw. Sliep de Mac, dan eerst tijd voor de wifi.
-    if (r.posts || teGroot || poging >= 3) break
+    // Kan Claude niet inloggen, dan verandert dat niet binnen een paar seconden.
+    if (r.posts || teGroot || poging >= 3 || r.soort === 'inlog') break
     await wacht(r.sliep ? 20000 : 5000)
   }
   if (r.posts) return r.posts
@@ -238,8 +277,10 @@ async function haal(van, tot, stand) {
     const midden = plusDagen(van, Math.floor(dagen / 2))
     return [...await haal(van, midden, stand), ...await haal(plusDagen(midden, 1), tot, stand)]
   }
-  const e = new Error(`Metricool ${van} t/m ${tot}: ${r.fout}`)
+  // Het venster zegt alleen iets als Metricool echt is aangeroepen.
+  const e = new Error(GRATIS.includes(r.soort) ? r.fout : `Metricool ${van} t/m ${tot}: ${r.fout}`)
   e.slaap = r.sliep
+  e.soort = r.soort
   throw e
 }
 
@@ -327,6 +368,9 @@ async function bijwerken(sb, posts, van, tot, haalVerder) {
 fs.mkdirSync(WERKMAP, { recursive: true })
 const start = Date.now()
 const sb = supabase()
+// Stand van de laatste ronde in de database, zodat Gino in de chat kan nalezen of de sync loopt (daar kan hij
+// laatste.json niet lezen). Mag de sync nooit breken: een fout hier wordt genegeerd.
+const standNaarDb = (stand) => sb.from('business_os_pa_status').update({ metricool_sync: stand }).eq('coach_id', COACH).then(r => r, () => null)
 const kosten = { kosten: 0 }
 try {
   const van = optie('--van') || nlDag()
@@ -335,20 +379,38 @@ try {
     ? bestanden.flatMap(f => lijstUit(JSON.parse(fs.readFileSync(f, 'utf8'))))
     : await haal(plusDagen(van, -DAGEN_TERUG), tot, kosten)
   const haalVerder = bestanden.length ? null : () => haal(plusDagen(tot, 1), plusDagen(tot, DAGEN_VERDER), kosten)
-  const uitvoer = { tijd: new Date().toISOString(), droog, van, tot, ...await bijwerken(sb, posts, van, tot, haalVerder), kosten_usd: Number(kosten.kosten.toFixed(4)), seconden: Math.round((Date.now() - start) / 1000) }
-  if (!droog) fs.writeFileSync(path.join(WERKMAP, 'laatste.json'), JSON.stringify(uitvoer, null, 1))
+  const res = await bijwerken(sb, posts, van, tot, haalVerder)
+  const tijd = new Date().toISOString()
+  const uitvoer = { tijd, droog, van, tot, ...res, kosten_usd: Number(kosten.kosten.toFixed(4)), seconden: Math.round((Date.now() - start) / 1000) }
+  if (!droog) {
+    fs.writeFileSync(LAATSTE, JSON.stringify({ ...uitvoer, gelukt: tijd }, null, 1))
+    await standNaarDb({ tijd, gelukt: tijd, posts: res.metricool, nieuw: res.nieuw, bijgewerkt: res.bijgewerkt, weg: res.weg.length, fout: null })
+  }
   console.log(JSON.stringify(uitvoer, null, 1))
 } catch (e) {
   const melding = String(e.message || e).slice(0, 500)
   const slaap = e.slaap === true
-  console.log(JSON.stringify({ fout: melding, slaap }))
+  const soort = slaap ? 'slaap' : e.soort || 'fout'
+  console.log(JSON.stringify({ fout: melding, slaap, soort }))
   if (!droog) {
-    // op_rij: hoeveel echte fouten achter elkaar. De PA wacht pas een uur vanaf de tweede.
     let vorige = null
-    try { vorige = JSON.parse(fs.readFileSync(path.join(WERKMAP, 'laatste.json'), 'utf8')) } catch { /* nog geen run */ }
-    const opRij = slaap ? (vorige?.op_rij || 0) : (vorige?.op_rij || 0) + 1
-    fs.writeFileSync(path.join(WERKMAP, 'laatste.json'), JSON.stringify({ tijd: new Date().toISOString(), fout: melding, slaap, op_rij: opRij, kosten_usd: kosten.kosten }, null, 1))
-    if (!slaap) await sb.from('app_fouten').insert({ user_id: COACH, pagina: 'metricool-kalender', melding }).then(r => r, () => null)
+    try { vorige = JSON.parse(fs.readFileSync(LAATSTE, 'utf8')) } catch { /* nog geen run */ }
+    const nu = new Date().toISOString()
+    // op_rij remt de PA af: vanaf 2 wacht hij een uur, zodat een kapotte aanroep niet elk kwartier geld kost.
+    // Een fout vóór de aanroep (GRATIS) telt daarin niet mee en blijft op 1: de volgende ronde probeert het gewoon weer.
+    const vorigeTelt = vorige?.fout && !GRATIS.includes(vorige.soort)
+    const opRij = slaap ? (vorige?.op_rij || 0) : GRATIS.includes(soort) ? 1 : (vorigeTelt ? vorige.op_rij || 0 : 0) + 1
+    // sinds = begin van deze storing, gelukt = laatste ronde die wel slaagde. Slaap begint geen storing.
+    const sinds = slaap ? (vorige?.sinds || null) : (vorige?.fout && vorige.sinds) || nu
+    const gelukt = vorige?.gelukt || (vorige && !vorige.fout ? vorige.tijd : null)
+    // app_fouten: bij het begin van de storing, als de soort verandert en daarna hoogstens één keer per uur.
+    const meld = !slaap && (!vorige?.fout || !vorige.gemeld || vorige.gemeld_soort !== soort || Date.parse(nu) - Date.parse(vorige.gemeld) > 55 * 60 * 1000)
+    fs.writeFileSync(LAATSTE, JSON.stringify({
+      tijd: nu, fout: melding, soort, slaap, op_rij: opRij, sinds, gelukt,
+      gemeld: meld ? nu : vorige?.gemeld || null, gemeld_soort: meld ? soort : vorige?.gemeld_soort || null, kosten_usd: kosten.kosten,
+    }, null, 1))
+    if (meld) await sb.from('app_fouten').insert({ user_id: COACH, pagina: 'metricool-kalender', melding }).then(r => r, () => null)
+    if (!slaap) await standNaarDb({ tijd: nu, gelukt, fout: melding, soort, sinds })
   }
   process.exit(slaap ? 2 : 1)
 }
