@@ -106,17 +106,22 @@ export function generateTrajectHTML(data, meta = {}) {
   // Elke inhoudspagina: { label, titel, foto, pos, html }
   const pagina = (label, kop, foto, html, pos = 'center 30%') => pages.push({ label, kop, foto, pos, html })
 
-  // ── 1. Cover ──
+  // ── 1. Cover: de transformatiekaart van de tracking-pagina (4:5, overlay,
+  // Maand-labels), los van de randen, datums eronder, titel daaronder.
+  // Precies zoals in de app, zodat een screenshot ervan direct deelbaar is.
+  const coverKaart = (meta.kaarten || {}).front || (meta.kaarten || {}).cover
   pages.push({ cover: true, html: `
-    <div class="ph">
-      ${coverPaar ? `<div class="half l"><img src="${esc(coverPaar.voor.photo_url)}" alt=""></div>
-      <div class="half r"><img src="${esc(coverPaar.na.photo_url)}" alt=""></div>
-      <div class="phlab l">Start</div><div class="phlab r">Nu</div>` : `<img class="vol" src="${BEELD.workout}" alt="">`}
-      <div class="fade"></div>
+    ${coverPaar ? `<div class="cv-kaart">
+      ${coverKaart
+        ? `<img class="bk-img" src="${coverKaart}" alt="">`
+        : `<div class="bk-half l"><img src="${esc(coverPaar.voor.photo_url)}" alt=""></div>
+           <div class="bk-half r"><img src="${esc(coverPaar.na.photo_url)}" alt=""></div>
+           <img class="bk-ov" src="${ORIGIN}${OVERLAY_SRC}" alt="">`}
     </div>
-    <div class="txt">
+    <div class="cv-dat"><span>${fmtKort(coverPaar.voor.photo_date)}</span><span class="nu">${fmtKort(coverPaar.na.photo_date)}</span></div>` : ''}
+    <div class="txt${coverPaar ? '' : ' leeg'}">
       <div class="eyebrow">${aantalWeken ? `${aantalWeken} weken` : 'Transformatie'} <span>met ${esc(voornaam)}</span></div>
-      <h1>Jouw<br><em>traject</em></h1>
+      <h1>Jouw <em>traject</em></h1>
       <p>${t('coverText') ? txt(t('coverText')) : `<b>${esc(naam)}.</b> Van ${esc(periodeStr || 'je start tot nu')}.`}</p>
       <div class="bar"></div>
     </div>` })
@@ -289,19 +294,18 @@ b{font-weight:700;color:#fff}
 .lab.grijs{color:#b0b0b0}
 .lab.sec{margin-top:7mm}
 /* Cover */
-.cover .ph{position:absolute;top:0;left:0;right:0;height:210mm;background:#1b1512}
-.cover .half{position:absolute;top:0;bottom:0;width:50%;overflow:hidden}
-.cover .half.l{left:0}.cover .half.r{right:0;border-left:2px solid #0a0a0a}
-.cover .half img,.cover .vol{width:100%;height:100%;object-fit:cover;object-position:center top;display:block}
-.cover .phlab{position:absolute;top:24mm;z-index:2;font-size:15px;font-weight:800;letter-spacing:3px;text-transform:uppercase;text-shadow:0 2px 10px rgba(0,0,0,.7)}
-.cover .phlab.l{left:12mm}.cover .phlab.r{left:calc(50% + 6mm);color:${GOLD}}
-.cover .ph .fade,.kop .fade{position:absolute;inset:0;background:linear-gradient(180deg,rgba(10,10,10,.34) 0%,rgba(10,10,10,.12) 16%,rgba(10,10,10,.5) 36%,rgba(10,10,10,.74) 52%,rgba(10,10,10,.9) 76%,#0a0a0a 100%)}
-.cover .txt{position:absolute;left:0;right:0;top:115mm;text-align:center;padding:0 12mm}
+.cv-kaart{position:absolute;top:24mm;left:50%;transform:translateX(-50%);width:118mm;aspect-ratio:4/5;border-radius:14px;overflow:hidden;background:#000}
+.cv-dat{position:absolute;top:175.5mm;left:50%;transform:translateX(-50%);width:118mm;display:flex;font-size:16px;font-weight:800;letter-spacing:1.6px;text-transform:uppercase;color:#d0d0d0}
+.cv-dat span{flex:1;text-align:center}
+.cv-dat .nu{color:${GOLD}}
+.cover .txt{position:absolute;left:0;right:0;top:190mm;text-align:center;padding:0 12mm}
+.cover .txt.leeg{top:110mm}
 .cover .eyebrow{font-size:15px;font-weight:800;letter-spacing:3px;color:${GOLD};text-transform:uppercase}
 .cover .eyebrow span{color:#fff;font-weight:400}
-.cover h1{font-family:'Anton',sans-serif;font-size:118px;line-height:1.02;text-transform:uppercase;margin-top:4mm;text-shadow:0 2px 18px rgba(0,0,0,.55)}
-.cover p{font-size:20.5px;line-height:1.5;color:#d6d6d6;margin:6mm auto 0;max-width:150mm}
-.cover .bar{width:16mm;height:2px;background:${GOLD};margin:8mm auto 0}
+.cover h1{font-family:'Anton',sans-serif;font-size:96px;line-height:1.02;text-transform:uppercase;margin-top:3mm}
+.cover p{font-size:20px;line-height:1.5;color:#d6d6d6;margin:4mm auto 0;max-width:150mm}
+.cover .bar{width:16mm;height:2px;background:${GOLD};margin:6mm auto 0}
+.kop .fade{position:absolute;inset:0}
 /* Kopfoto op elke inhoudspagina */
 .kop{position:absolute;top:0;left:0;right:0;height:66mm;overflow:hidden;background:#1b1512}
 .kop img{width:100%;height:100%;object-fit:cover;display:block}
@@ -380,9 +384,11 @@ ${body}
 
 // De before/after-kaarten tekenen zoals op de tracking-pagina en als JPEG
 // meegeven. Lukt een kaart niet (CORS), dan valt de PDF terug op HTML.
-async function maakKaarten(angles = {}) {
+async function maakKaarten(data = {}) {
+  const angles = { ...(data.angles || {}) }
+  if (!angles.front?.before && data.photoPair) angles.cover = { before: data.photoPair.first, after: data.photoPair.last }
   const uit = {}
-  await Promise.all(['front', 'side', 'back'].map(async k => {
+  await Promise.all(['front', 'side', 'back', 'cover'].map(async k => {
     const p = angles[k]
     if (!p?.before) return
     try {
@@ -402,7 +408,7 @@ export async function openTrajectForPrint(bron, meta) {
   if (win) win.document.write('<body style="background:#0a0a0a;color:#fff;font:800 16px sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;margin:0">PDF maken...</body>')
   let data
   try { data = await bron } catch (e) { if (win) win.close(); throw e }
-  const kaarten = await maakKaarten(data?.angles)
+  const kaarten = await maakKaarten(data || {})
   const html = generateTrajectHTML(data, { ...meta, kaarten })
   if (win && !win.closed) {
     // Kersten klikt zelf op "Download PDF" in het nieuwe venster.
