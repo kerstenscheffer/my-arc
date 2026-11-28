@@ -5,6 +5,7 @@
 //  - kracht per spiergroep (workout_sessions + workout_progress) — per spiergroep
 //    de 2 meest gedane oefeningen, met start- en eindgewicht (top-set).
 import EXERCISE_DATABASE from '../workout/constants/exerciseDatabase'
+import { fotoUitRij, getFallbackImage } from '../workout/utils/oefeningFoto'
 
 const MUSCLE_LABELS = {
   chest: 'Borst', back: 'Rug', legs: 'Benen', shoulders: 'Schouders',
@@ -175,6 +176,19 @@ export default class TrajectPDFService {
         muscle: m, label: MUSCLE_LABELS[m] || m,
         exercises: byMuscle[m].sort((a, b) => b.count - a.count).slice(0, 2),
       }))
+
+    // ── Foto per oefening: zelfde keten als de workout-pagina (exercises-rij,
+    // anders stockfoto per spiergroep). Eén query voor alle namen.
+    const namen = [...new Set(strength.flatMap(g => g.exercises.map(e => e.name)))]
+    if (namen.length) {
+      const { data: rijen } = await sb.from('exercises')
+        .select('name, thumbnail_url, video_url, fallback_video_url, image_url').in('name', namen)
+        .then(r => r, () => ({ data: [] }))
+      const perNaam = new Map((rijen || []).map(r => [r.name.toLowerCase(), r]))
+      for (const g of strength) for (const e of g.exercises) {
+        e.foto = fotoUitRij(perNaam.get(e.name.toLowerCase())) || getFallbackImage({ name: e.name })
+      }
+    }
 
     // ── Periode ──
     const allDates = [

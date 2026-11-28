@@ -1,67 +1,33 @@
 // src/modules/results/components/TrajectPdfTab.jsx
-// Eind-van-traject-PDF genereren: kies klant (via prop), kies zelf de foto's per
-// hoek (Start/Nu), typ de teksten, klik genereer → HTML→print→PDF.
+// Eind-van-traject-PDF maken. Alles op één scherm: links foto's (dropdowns per
+// hoek) en Binnen tegenover nu, rechts wat er verder in de PDF komt (berichten
+// per pagina via één dropdown + één tekstvak, intake en trots uitklapbaar).
 import { useState, useEffect } from 'react'
-import { FileText, Loader } from 'lucide-react'
+import { FileText, Loader, X, Plus } from 'lucide-react'
 import TrajectPDFService from '../TrajectPDFService'
 import { openTrajectForPrint } from '../trajectPdfGenerator'
+import { colors, radius, space } from '../../../ui/tokens'
 
-const GOLD = '#FFD700'
 const ANGLES = [
-  { key: 'back', label: 'Back' },
+  { key: 'front', label: 'Front' },
   { key: 'side', label: 'Side' },
-  { key: 'front', label: 'Front (ook cover)' },
+  { key: 'back', label: 'Back' },
+]
+
+// Berichten per pagina: één dropdown kiest welke, één tekstvak.
+const BERICHTEN = [
+  { key: 'coverText', label: 'Cover', hint: 'Kort welkomstwoord op de voorpagina.' },
+  { key: 'introText', label: 'Inleiding', hint: 'Bericht bij jouw traject in cijfers.' },
+  { key: 'photoText', label: 'Gewicht', hint: 'Wat je opviel aan het gewicht.' },
+  { key: 'workoutText', label: 'Kracht', hint: 'Wat je opviel aan de kracht.' },
+  { key: 'journeyText', label: 'Voeding', hint: 'Hoe kwam de klant binnen, wat hebben jullie bereikt?' },
+  { key: 'coachText', label: 'Woord van je coach', hint: 'Wat je de klant meegeeft.' },
+  { key: 'planText', label: 'Plan voor hierna', hint: 'Doelen en focus voor de komende periode.' },
 ]
 
 const fmtDate = (d) => {
-  try { return new Date(d).toLocaleDateString('nl-NL', { day: 'numeric', month: 'short' }) } catch { return '' }
+  try { return new Date(d).toLocaleDateString('nl-NL', { day: 'numeric', month: 'short', year: '2-digit' }) } catch { return '' }
 }
-
-function AnglePicker({ label, photos, sel, onPick }) {
-  if (!photos?.length) {
-    return (
-      <div style={{ marginBottom: 16 }}>
-        <div style={{ fontSize: 13, fontWeight: 800, color: GOLD, textTransform: 'uppercase', letterSpacing: '0.04em', marginBottom: 6 }}>{label}</div>
-        <div style={{ fontSize: 13, color: 'rgba(255,255,255,0.4)' }}>Geen foto's voor deze hoek.</div>
-      </div>
-    )
-  }
-  return (
-    <div style={{ marginBottom: 18 }}>
-      <div style={{ fontSize: 13, fontWeight: 800, color: GOLD, textTransform: 'uppercase', letterSpacing: '0.04em', marginBottom: 8 }}>{label}</div>
-      <div style={{ display: 'flex', gap: 10, overflowX: 'auto', paddingBottom: 6 }}>
-        {photos.map(p => {
-          const isBefore = sel?.before === p.id
-          const isAfter = sel?.after === p.id
-          const active = isBefore || isAfter
-          return (
-            <div key={p.id} style={{ flexShrink: 0, width: 92 }}>
-              <div style={{ position: 'relative', width: 92, height: 115, borderRadius: 10, overflow: 'hidden', border: active ? `2px solid ${GOLD}` : '2px solid rgba(255,255,255,0.1)', background: '#111' }}>
-                <img src={p.url} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                {active && (
-                  <span style={{ position: 'absolute', top: 4, left: 4, fontSize: 10, fontWeight: 800, color: '#000', background: GOLD, padding: '2px 6px', borderRadius: 6, textTransform: 'uppercase' }}>
-                    {isBefore ? 'Start' : 'Nu'}
-                  </span>
-                )}
-                <span style={{ position: 'absolute', bottom: 4, right: 4, fontSize: 9, fontWeight: 700, color: '#fff', background: 'rgba(0,0,0,0.6)', padding: '1px 5px', borderRadius: 5 }}>{fmtDate(p.date)}</span>
-              </div>
-              <div style={{ display: 'flex', gap: 4, marginTop: 5 }}>
-                <button onClick={() => onPick('before', p.id)} style={pickBtn(isBefore)}>Start</button>
-                <button onClick={() => onPick('after', p.id)} style={pickBtn(isAfter)}>Nu</button>
-              </div>
-            </div>
-          )
-        })}
-      </div>
-    </div>
-  )
-}
-
-const pickBtn = (on) => ({
-  flex: 1, minHeight: 26, borderRadius: 7, border: 'none', cursor: 'pointer', fontSize: 11, fontWeight: 800,
-  background: on ? GOLD : 'rgba(255,255,255,0.1)', color: on ? '#000' : 'rgba(255,255,255,0.7)', touchAction: 'manipulation',
-})
-
 const nl = (n, dec = 1) => (n == null || n === '' || isNaN(Number(n))) ? '' : Number(n).toLocaleString('nl-NL', { maximumFractionDigits: dec })
 
 // Intake-antwoorden die als citaat in de PDF kunnen. aan = standaard aangevinkt.
@@ -86,69 +52,52 @@ function maakRijen({ client: c, laatsteWeging }) {
   return rijen
 }
 
-const cel = { boxSizing: 'border-box', width: '100%', padding: '8px 10px', background: 'rgba(0,0,0,0.4)', border: '1px solid rgba(255,255,255,0.15)', borderRadius: 8, color: '#fff', fontSize: 14, fontWeight: 700, outline: 'none', fontFamily: 'inherit' }
-
-function Vinkje({ aan, onChange }) {
-  return <input type="checkbox" checked={aan} onChange={e => onChange(e.target.checked)} style={{ width: 18, height: 18, accentColor: GOLD, cursor: 'pointer', flexShrink: 0, marginTop: 2 }} />
+// ── Stijl: groot, vet, wit. Eén surface-niveau, geen kaart-in-kaart. ──
+const T = { titel: 18, tekst: 15, label: 13 }
+const kaart = { background: colors.surface, borderRadius: radius.card, padding: space[4], minHeight: 0 }
+const kop = { fontSize: T.tekst, fontWeight: 800, color: colors.textPrimary, marginBottom: space[3] }
+const veld = {
+  boxSizing: 'border-box', width: '100%', minHeight: 40, padding: `0 ${space[3]}px`,
+  background: colors.bg, border: `1px solid ${colors.borderSubtle}`, borderRadius: radius.btn,
+  color: colors.textPrimary, fontSize: T.tekst, fontWeight: 700, outline: 'none', fontFamily: 'inherit',
 }
+const kolomKop = { fontSize: T.label, fontWeight: 800, color: colors.textPrimary, textTransform: 'uppercase', letterSpacing: '0.06em' }
+const vinkRij = { display: 'flex', gap: space[3], alignItems: 'flex-start', padding: `${space[2]}px 0`, cursor: 'pointer' }
+const vinkje = { width: 18, height: 18, accentColor: colors.accent, flexShrink: 0, marginTop: 2 }
 
-function BinnenBlok({ laden, rijen, setRijen, vragen, setVragen, trots, setTrots }) {
-  const zetRij = (i, k, v) => setRijen(r => r.map((x, j) => j === i ? { ...x, [k]: v } : x))
+function FotoRij({ hoek, fotos, sel, onPick }) {
+  const opties = fotos || []
+  const voor = opties.find(p => p.id === sel?.before)
+  const na = opties.find(p => p.id === sel?.after)
+  const thumb = (p) => <div style={{ width: 36, height: 45, borderRadius: 6, overflow: 'hidden', background: colors.bg, flexShrink: 0 }}>{p && <img src={p.url} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />}</div>
+  const kies = (welke, waarde) => (
+    <select value={waarde ?? ''} onChange={e => onPick(welke, opties.find(p => String(p.id) === e.target.value)?.id)} style={{ ...veld, cursor: 'pointer', colorScheme: 'dark' }} title={welke === 'before' ? 'Startfoto' : 'Nu-foto'}>
+      {opties.map(p => <option key={p.id} value={p.id}>{welke === 'before' ? 'Start' : 'Nu'}: {fmtDate(p.date)}</option>)}
+    </select>
+  )
   return (
-    <div style={{ background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,215,0,0.2)', borderRadius: 14, padding: '1rem', marginBottom: 22 }}>
-      <div style={{ fontSize: 14, fontWeight: 800, color: '#fff', marginBottom: 4 }}>Binnen tegenover nu</div>
-      <div style={{ fontSize: 12.5, color: 'rgba(255,255,255,0.45)', marginBottom: 14 }}>Binnen komt uit de intake. Vul bij <strong style={{ color: GOLD }}>Nu</strong> in wat de klant nu heeft. Lege Nu = regel valt weg uit de PDF.</div>
-      {laden && <div style={{ display: 'flex', alignItems: 'center', gap: 8, color: 'rgba(255,255,255,0.4)', fontSize: 13 }}><Loader size={15} style={{ animation: 'spin 1s linear infinite' }} /> Intake laden…</div>}
-      {!laden && (
-        <>
-          <div style={{ display: 'grid', gridTemplateColumns: '1.2fr 1fr 1fr 28px', gap: 8, alignItems: 'center' }}>
-            {['Wat', 'Binnen', 'Nu', ''].map(h => <div key={h} style={{ fontSize: 11, fontWeight: 800, color: 'rgba(255,255,255,0.5)', textTransform: 'uppercase', letterSpacing: '0.06em' }}>{h}</div>)}
-            {rijen.map((r, i) => (
-              <div key={i} style={{ display: 'contents' }}>
-                <input value={r.label} onChange={e => zetRij(i, 'label', e.target.value)} placeholder="Bijv. Energie" style={cel} />
-                <input value={r.binnen} onChange={e => zetRij(i, 'binnen', e.target.value)} placeholder="Binnen" style={cel} />
-                <input value={r.nu} onChange={e => zetRij(i, 'nu', e.target.value)} placeholder="Nu" style={{ ...cel, borderColor: r.nu ? 'rgba(255,215,0,0.5)' : 'rgba(255,255,255,0.15)' }} />
-                <button onClick={() => setRijen(rs => rs.filter((_, j) => j !== i))} aria-label="Regel weg" style={{ background: 'none', border: 'none', color: 'rgba(255,255,255,0.5)', fontSize: 18, fontWeight: 700, cursor: 'pointer' }}>×</button>
-              </div>
-            ))}
-          </div>
-          <button onClick={() => setRijen(r => [...r, { label: '', binnen: '', nu: '' }])} style={{ marginTop: 10, background: 'rgba(255,255,255,0.08)', border: 'none', borderRadius: 8, color: '#fff', fontSize: 13, fontWeight: 800, padding: '8px 14px', cursor: 'pointer' }}>+ Regel</button>
-
-          <div style={{ fontSize: 13, fontWeight: 800, color: GOLD, textTransform: 'uppercase', letterSpacing: '0.04em', margin: '20px 0 8px' }}>Uit de intake</div>
-          {vragen.length === 0 && <div style={{ fontSize: 13, color: 'rgba(255,255,255,0.4)' }}>Geen intake-antwoorden gevonden.</div>}
-          {vragen.map((v, i) => (
-            <label key={v.key} style={{ display: 'flex', gap: 10, alignItems: 'flex-start', padding: '8px 0', borderTop: i ? '1px solid rgba(255,255,255,0.06)' : 'none', cursor: 'pointer' }}>
-              <Vinkje aan={v.aan} onChange={a => setVragen(vs => vs.map((x, j) => j === i ? { ...x, aan: a } : x))} />
-              <div><div style={{ fontSize: 13, fontWeight: 800, color: '#fff' }}>{v.label}</div><div style={{ fontSize: 14, color: 'rgba(255,255,255,0.7)', lineHeight: 1.45, marginTop: 2 }}>{v.tekst}</div></div>
-            </label>
-          ))}
-
-          <div style={{ fontSize: 13, fontWeight: 800, color: GOLD, textTransform: 'uppercase', letterSpacing: '0.04em', margin: '20px 0 8px' }}>Trots op (uit de check-ins)</div>
-          {trots.length === 0 && <div style={{ fontSize: 13, color: 'rgba(255,255,255,0.4)' }}>Geen check-in antwoorden gevonden.</div>}
-          {trots.map((t, i) => (
-            <label key={i} style={{ display: 'flex', gap: 10, alignItems: 'flex-start', padding: '8px 0', borderTop: i ? '1px solid rgba(255,255,255,0.06)' : 'none', cursor: 'pointer' }}>
-              <Vinkje aan={t.aan} onChange={a => setTrots(ts => ts.map((x, j) => j === i ? { ...x, aan: a } : x))} />
-              <div><div style={{ fontSize: 13, fontWeight: 800, color: '#fff' }}>{fmtDate(t.datum)}</div><div style={{ fontSize: 14, color: 'rgba(255,255,255,0.7)', lineHeight: 1.45, marginTop: 2, whiteSpace: 'pre-wrap' }}>{t.tekst}</div></div>
-            </label>
-          ))}
-        </>
-      )}
+    <div style={{ display: 'grid', gridTemplateColumns: '56px 1fr 1fr auto', gap: space[2], alignItems: 'center', marginBottom: space[2] }}>
+      <div style={{ fontSize: T.tekst, fontWeight: 800, color: colors.textPrimary }}>{hoek.label}</div>
+      {opties.length ? <>{kies('before', sel?.before)}{kies('after', sel?.after)}</> : <div style={{ gridColumn: 'span 2', fontSize: T.tekst, fontWeight: 700, color: colors.textSecondary }}>Geen foto's</div>}
+      <div style={{ display: 'flex', gap: space[1] }}>{thumb(voor)}{thumb(na)}</div>
     </div>
   )
 }
 
-const textareaStyle = { width: '100%', boxSizing: 'border-box', padding: '0.9rem', background: 'rgba(0,0,0,0.4)', border: '1px solid rgba(255,255,255,0.15)', borderRadius: 12, color: '#fff', fontSize: 15, lineHeight: 1.5, outline: 'none', resize: 'vertical', fontFamily: 'inherit', marginBottom: 20 }
-const labelStyle = { display: 'block', fontSize: 13, fontWeight: 700, color: 'rgba(255,255,255,0.7)', marginBottom: 8 }
-const optHint = { color: 'rgba(255,255,255,0.4)', fontWeight: 500 }
+function Uitklap({ titel, teller, children }) {
+  return (
+    <details style={{ borderTop: `1px solid ${colors.borderSubtle}` }}>
+      <summary style={{ listStyle: 'none', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'space-between', minHeight: 44, fontSize: T.tekst, fontWeight: 800, color: colors.textPrimary }}>
+        <span>{titel}</span><span style={{ fontSize: T.label, fontWeight: 800, color: colors.textSecondary }}>{teller} ▾</span>
+      </summary>
+      <div style={{ paddingBottom: space[2], maxHeight: 260, overflowY: 'auto' }}>{children}</div>
+    </details>
+  )
+}
 
 export default function TrajectPdfTab({ client, db }) {
-  const [coverText, setCoverText] = useState('')
-  const [introText, setIntroText] = useState('')
-  const [photoText, setPhotoText] = useState('')
-  const [journeyText, setJourneyText] = useState('')
-  const [workoutText, setWorkoutText] = useState('')
-  const [coachText, setCoachText] = useState('')
-  const [planText, setPlanText] = useState('')
+  const [teksten, setTeksten] = useState({})
+  const [actiefBericht, setActiefBericht] = useState('coverText')
   const [options, setOptions] = useState(null)      // { front:[], side:[], back:[] }
   const [selection, setSelection] = useState({})    // { front:{before,after}, ... }
   const [loadingPhotos, setLoadingPhotos] = useState(false)
@@ -158,6 +107,9 @@ export default function TrajectPdfTab({ client, db }) {
   const [vragen, setVragen] = useState([])
   const [trots, setTrots] = useState([])
   const [intakeDatum, setIntakeDatum] = useState(null)
+
+  // Andere klant: teksten leeg.
+  useEffect(() => { setTeksten({}) }, [client?.id])
 
   // Intake + check-in trots laden en de vergelijking vooraf invullen.
   useEffect(() => {
@@ -198,22 +150,17 @@ export default function TrajectPdfTab({ client, db }) {
   }, [client?.id, db])
 
   const pick = (angle, which, id) => setSelection(s => ({ ...s, [angle]: { ...(s[angle] || {}), [which]: id } }))
+  const zetRij = (i, k, v) => setRijen(r => r.map((x, j) => j === i ? { ...x, [k]: v } : x))
 
   const generate = async () => {
     if (!client?.id) return
     setLoading(true)
     try {
       const svc = new TrajectPDFService(db.supabase)
-      const data = await svc.getTrajectData(client.id, selection)
-      openTrajectForPrint(data, {
+      // De Promise gaat mee: het venster opent direct, de data volgt.
+      await openTrajectForPrint(svc.getTrajectData(client.id, selection), {
         clientName: `${client.first_name || ''} ${client.last_name || ''}`.trim() || 'Klant',
-        coverText,
-        introText,
-        photoText,
-        journeyText,
-        workoutText,
-        coachText,
-        planText,
+        ...Object.fromEntries(BERICHTEN.map(b => [b.key, teksten[b.key] || ''])),
         binnen: {
           datum: intakeDatum,
           rijen: rijen.filter(r => r.label.trim() && r.nu.trim()),
@@ -228,74 +175,95 @@ export default function TrajectPdfTab({ client, db }) {
   }
 
   if (!client) {
-    return <div style={{ padding: '2rem', color: 'rgba(255,255,255,0.4)', fontSize: 14 }}>Kies eerst een klant links.</div>
+    return <div style={{ padding: space[8], color: colors.textPrimary, fontSize: T.tekst, fontWeight: 800 }}>Kies eerst een klant links.</div>
   }
 
-  return (
-    <div style={{ flex: 1, overflowY: 'auto', padding: '1.25rem', maxWidth: 720, margin: '0 auto', width: '100%' }}>
-      <div style={{ fontSize: 11, fontWeight: 800, color: GOLD, textTransform: 'uppercase', letterSpacing: '0.08em' }}>Traject-PDF</div>
-      <h2 style={{ fontSize: 22, fontWeight: 800, color: '#fff', letterSpacing: '-0.02em', margin: '4px 0 6px' }}>Eind-van-traject rapport</h2>
-      <p style={{ fontSize: 14, lineHeight: 1.5, color: 'rgba(255,255,255,0.55)', marginBottom: 20 }}>
-        Voor <strong style={{ color: '#fff' }}>{client.first_name} {client.last_name}</strong>. Kies hieronder per hoek de Start- en Nu-foto,
-        vul de teksten in en genereer. Gewicht en kracht worden automatisch opgehaald.
-      </p>
+  const bericht = BERICHTEN.find(b => b.key === actiefBericht)
+  const laadRegel = (tekst) => <div style={{ display: 'flex', alignItems: 'center', gap: space[2], color: colors.textSecondary, fontSize: T.tekst, fontWeight: 700 }}><Loader size={16} style={{ animation: 'spin 1s linear infinite' }} /> {tekst}</div>
 
-      {/* Fotokiezer */}
-      <div style={{ background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,215,0,0.2)', borderRadius: 14, padding: '1rem', marginBottom: 22 }}>
-        <div style={{ fontSize: 14, fontWeight: 800, color: '#fff', marginBottom: 4 }}>Kies de foto's</div>
-        <div style={{ fontSize: 12.5, color: 'rgba(255,255,255,0.45)', marginBottom: 14 }}>Per hoek: tik <strong style={{ color: GOLD }}>Start</strong> voor de beginfoto en <strong style={{ color: GOLD }}>Nu</strong> voor de eindfoto. De Front-keuze wordt ook de cover.</div>
-        {loadingPhotos && <div style={{ display: 'flex', alignItems: 'center', gap: 8, color: 'rgba(255,255,255,0.4)', fontSize: 13 }}><Loader size={15} style={{ animation: 'spin 1s linear infinite' }} /> Foto's laden…</div>}
-        {!loadingPhotos && options && ANGLES.map(a => (
-          <AnglePicker key={a.key} label={a.label} photos={options[a.key]} sel={selection[a.key]} onPick={(which, id) => pick(a.key, which, id)} />
-        ))}
-        {!loadingPhotos && options && !ANGLES.some(a => options[a.key]?.length) && (
-          <div style={{ fontSize: 13, color: 'rgba(255,255,255,0.4)' }}>Deze klant heeft nog geen voortgangsfoto's.</div>
-        )}
+  return (
+    <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', padding: space[4], gap: space[3], overflowY: 'auto' }}>
+      {/* Kop + de enige primaire actie */}
+      <div style={{ display: 'flex', alignItems: 'center', gap: space[3], flexWrap: 'wrap' }}>
+        <div style={{ fontSize: T.titel, fontWeight: 800, color: colors.textPrimary, flex: 1, minWidth: 200 }}>
+          Traject-PDF voor {client.first_name}
+        </div>
+        <button onClick={generate} disabled={loading} style={{
+          display: 'inline-flex', alignItems: 'center', gap: space[2], minHeight: 44, padding: `0 ${space[6]}px`,
+          borderRadius: radius.btn, border: 'none', fontSize: T.tekst, fontWeight: 800, cursor: loading ? 'wait' : 'pointer',
+          background: loading ? colors.surfaceHover : colors.textPrimary, color: loading ? colors.textSecondary : colors.onAccent,
+        }}>
+          {loading ? <Loader size={17} style={{ animation: 'spin 1s linear infinite' }} /> : <FileText size={17} />}
+          {loading ? 'Bezig…' : 'Maak PDF'}
+        </button>
       </div>
 
-      <BinnenBlok laden={intakeLaden} rijen={rijen} setRijen={setRijen} vragen={vragen} setVragen={setVragen} trots={trots} setTrots={setTrots} />
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(380px, 1fr))', gap: space[3], alignItems: 'start' }}>
+        {/* ── Links: foto's + binnen tegenover nu ── */}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: space[3] }}>
+          <div style={kaart}>
+            <div style={kop}>Foto's</div>
+            {loadingPhotos && laadRegel("Foto's laden…")}
+            {!loadingPhotos && options && ANGLES.map(a => (
+              <FotoRij key={a.key} hoek={a} fotos={options[a.key]} sel={selection[a.key]} onPick={(which, id) => pick(a.key, which, id)} />
+            ))}
+          </div>
 
-      <div style={{ fontSize: 14, fontWeight: 800, color: '#fff', marginBottom: 4 }}>Berichten per pagina</div>
-      <div style={{ fontSize: 12.5, color: 'rgba(255,255,255,0.45)', marginBottom: 16 }}>Elk bericht komt als "Bericht van Kersten" (met je foto) op die pagina. Leeg = geen bericht op die pagina.</div>
+          <div style={kaart}>
+            <div style={kop}>Binnen tegenover nu</div>
+            {intakeLaden ? laadRegel('Intake laden…') : (
+              <>
+                <div style={{ display: 'grid', gridTemplateColumns: '1.3fr 1fr 1fr 32px', gap: space[2], alignItems: 'center' }}>
+                  <div style={kolomKop}>Wat</div><div style={kolomKop}>Binnen</div><div style={{ ...kolomKop, color: colors.accent }}>Nu</div><div />
+                  {rijen.map((r, i) => (
+                    <div key={i} style={{ display: 'contents' }}>
+                      <input value={r.label} onChange={e => zetRij(i, 'label', e.target.value)} placeholder="Energie" style={veld} />
+                      <input value={r.binnen} onChange={e => zetRij(i, 'binnen', e.target.value)} placeholder="Binnen" style={veld} />
+                      <input value={r.nu} onChange={e => zetRij(i, 'nu', e.target.value)} placeholder="Leeg = weg" style={{ ...veld, borderColor: r.nu ? colors.accent : colors.borderSubtle }} />
+                      <button onClick={() => setRijen(rs => rs.filter((_, j) => j !== i))} title="Regel weg" style={{ width: 32, height: 40, background: 'none', border: 'none', color: colors.textSecondary, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><X size={18} /></button>
+                    </div>
+                  ))}
+                </div>
+                <button onClick={() => setRijen(r => [...r, { label: '', binnen: '', nu: '' }])} style={{ marginTop: space[2], display: 'inline-flex', alignItems: 'center', gap: space[1], minHeight: 40, padding: `0 ${space[3]}px`, background: colors.surfaceHover, border: 'none', borderRadius: radius.btn, color: colors.textPrimary, fontSize: T.tekst, fontWeight: 800, cursor: 'pointer' }}><Plus size={16} /> Regel</button>
+              </>
+            )}
+          </div>
+        </div>
 
-      <label style={labelStyle}>Cover <span style={optHint}>(optioneel)</span></label>
-      <textarea value={coverText} onChange={e => setCoverText(e.target.value)} rows={3}
-        placeholder="Kort welkomstwoord op de voorpagina…" style={textareaStyle} />
+        {/* ── Rechts: berichten + intake + trots ── */}
+        <div style={kaart}>
+          <div style={kop}>Berichten</div>
+          <select value={actiefBericht} onChange={e => setActiefBericht(e.target.value)} style={{ ...veld, cursor: 'pointer', colorScheme: 'dark', marginBottom: space[2] }}>
+            {BERICHTEN.map(b => <option key={b.key} value={b.key}>{b.label}{(teksten[b.key] || '').trim() ? '  ✓ ingevuld' : ''}</option>)}
+          </select>
+          <textarea value={teksten[actiefBericht] || ''} onChange={e => setTeksten(t => ({ ...t, [actiefBericht]: e.target.value }))}
+            rows={5} placeholder={`${bericht.hint} Leeg = niet in de PDF.`}
+            style={{ ...veld, minHeight: 120, padding: space[3], lineHeight: 1.5, resize: 'vertical', fontWeight: 600 }} />
+          <div style={{ fontSize: T.label, fontWeight: 800, color: colors.textSecondary, margin: `${space[2]}px 0 ${space[3]}px` }}>
+            {BERICHTEN.filter(b => (teksten[b.key] || '').trim()).length} van {BERICHTEN.length} berichten ingevuld
+          </div>
 
-      <label style={labelStyle}>Inleiding <span style={optHint}>(optioneel)</span></label>
-      <textarea value={introText} onChange={e => setIntroText(e.target.value)} rows={3}
-        placeholder="Bericht bij de inleiding-pagina…" style={textareaStyle} />
+          <Uitklap titel="Uit de intake" teller={intakeLaden ? '…' : `${vragen.filter(v => v.aan).length} van ${vragen.length} aan`}>
+            {vragen.length === 0 && <div style={{ fontSize: T.tekst, fontWeight: 700, color: colors.textSecondary }}>Geen intake gevonden.</div>}
+            {vragen.map((v, i) => (
+              <label key={v.key} style={vinkRij}>
+                <input type="checkbox" checked={v.aan} onChange={e => setVragen(vs => vs.map((x, j) => j === i ? { ...x, aan: e.target.checked } : x))} style={vinkje} />
+                <div><div style={{ fontSize: T.tekst, fontWeight: 800, color: colors.textPrimary }}>{v.label}</div><div style={{ fontSize: T.tekst, fontWeight: 600, color: colors.textSecondary, lineHeight: 1.45 }}>{v.tekst}</div></div>
+              </label>
+            ))}
+          </Uitklap>
 
-      <label style={labelStyle}>Foto- & gewichtsprogressie <span style={optHint}>(optioneel)</span></label>
-      <textarea value={photoText} onChange={e => setPhotoText(e.target.value)} rows={4}
-        placeholder="Wat je opviel aan de foto's en het gewichtsverloop…" style={textareaStyle} />
-
-      <label style={labelStyle}>Krachtprogressie <span style={optHint}>(optioneel)</span></label>
-      <textarea value={workoutText} onChange={e => setWorkoutText(e.target.value)} rows={4}
-        placeholder="Bijv. wat je opviel aan de krachtprogressie, sterke punten en waar je trots op bent…" style={textareaStyle} />
-
-      <label style={labelStyle}>Voedingsprogressie / jouw verhaal <span style={optHint}>(optioneel)</span></label>
-      <textarea value={journeyText} onChange={e => setJourneyText(e.target.value)} rows={6}
-        placeholder="Hoe kwam de klant binnen, welke punten waren lastig, en wat hebben jullie samen bereikt?…" style={textareaStyle} />
-
-      <label style={labelStyle}>Woord van je coach <span style={optHint}>(optioneel)</span></label>
-      <textarea value={coachText} onChange={e => setCoachText(e.target.value)} rows={6}
-        placeholder="Bijv. wat je van het traject vond, wat de klant heeft laten zien, en wat je meegeeft voor de toekomst…" style={textareaStyle} />
-
-      <label style={labelStyle}>Plan / vooruitzicht <span style={optHint}>(optioneel — komt onder het coach-woord)</span></label>
-      <textarea value={planText} onChange={e => setPlanText(e.target.value)} rows={6}
-        placeholder="Het nieuwe vooruitzicht voor de klant: doelen, focus en volgende stappen voor de komende periode…" style={textareaStyle} />
-
-      <button onClick={generate} disabled={loading} style={{
-        display: 'inline-flex', alignItems: 'center', gap: 8, minHeight: 48, padding: '0 1.5rem',
-        borderRadius: 12, border: 'none', fontSize: 15, fontWeight: 800, cursor: loading ? 'wait' : 'pointer',
-        background: loading ? 'rgba(255,255,255,0.1)' : `linear-gradient(135deg, ${GOLD} 0%, #D4AF37 100%)`,
-        color: loading ? 'rgba(255,255,255,0.5)' : '#000',
-        boxShadow: loading ? 'none' : '0 6px 18px rgba(255,215,0,0.22)',
-      }}>
-        {loading ? <Loader size={17} style={{ animation: 'spin 1s linear infinite' }} /> : <FileText size={17} />}
-        {loading ? 'Genereren…' : 'Genereer PDF'}
-      </button>
+          <Uitklap titel="Trots op (check-ins)" teller={intakeLaden ? '…' : `${trots.filter(t => t.aan).length} van ${trots.length} aan`}>
+            {trots.length === 0 && <div style={{ fontSize: T.tekst, fontWeight: 700, color: colors.textSecondary }}>Geen check-ins gevonden.</div>}
+            {trots.map((t, i) => (
+              <label key={i} style={vinkRij}>
+                <input type="checkbox" checked={t.aan} onChange={e => setTrots(ts => ts.map((x, j) => j === i ? { ...x, aan: e.target.checked } : x))} style={vinkje} />
+                <div><div style={{ fontSize: T.tekst, fontWeight: 800, color: colors.textPrimary }}>{fmtDate(t.datum)}</div><div style={{ fontSize: T.tekst, fontWeight: 600, color: colors.textSecondary, lineHeight: 1.45, whiteSpace: 'pre-wrap' }}>{t.tekst}</div></div>
+              </label>
+            ))}
+          </Uitklap>
+        </div>
+      </div>
       <style>{`@keyframes spin { to { transform: rotate(360deg); } }`}</style>
     </div>
   )

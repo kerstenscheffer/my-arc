@@ -6,6 +6,8 @@
 // Rood alleen voor "slecht" (kracht gelijk of minder).
 // Geen CTA-pagina: dit rapport is voor bestaande klanten.
 
+import { tekenTransformatie, OVERLAY_SRC } from '../progress/components/transformatieKaart'
+
 const GOLD = '#FFD700'
 const RED = '#E31837'
 const ORIGIN = typeof window !== 'undefined' ? window.location.origin : ''
@@ -183,22 +185,32 @@ export function generateTrajectHTML(data, meta = {}) {
     <p class="noot"><b>${weight.series.length} weegmomenten</b> uit je logs in de app, van ${fmtKort(weight.first.date)} tot ${fmtKort(weight.last.date)}.</p>` : ''}
     ${t('photoText') ? bericht(txt(t('photoText'))) : ''}`)
 
-  // ── 5. Foto's: per hoek een kolom, start boven, nu onder ──
+  // ── 5. Foto's: dezelfde before/after-kaart als de tracking-pagina (4:5,
+  // MA-COACHING-overlay, Maand-labels). meta.kaarten = { front: dataUrl, ... }
+  // uit tekenTransformatie; lukt dat niet, dan bouwen we de kaart in HTML na.
   if (HOEKEN.length) {
-    pagina("Foto's", titel('Start naast', 'nu'), BEELD.workout, `
-    <p class="intro"><b>Boven je start, onder nu.</b> Zelfde hoek, zelfde houding.</p>
-    <div class="fotos k${HOEKEN.length}">${HOEKEN.map(([k, lbl]) => {
+    const kaarten = meta.kaarten || {}
+    const kaart = (k, lbl) => {
       const voor = angles[k].before, na = angles[k].after || angles[k].before
-      return `<div class="fk">
-        <div class="lab">${lbl}</div>
-        <div class="fv"><img src="${esc(voor.photo_url)}" alt=""><div class="fdat">Start <span>${fmtKort(voor.photo_date)}</span></div></div>
-        <div class="fv"><img src="${esc(na.photo_url)}" alt=""><div class="fdat goud">Nu <span>${fmtKort(na.photo_date)}</span></div></div>
-      </div>`
-    }).join('')}</div>`, 'center 55%')
+      const binnenKaart = kaarten[k]
+        ? `<img class="bk-img" src="${kaarten[k]}" alt="">`
+        : `<div class="bk-half l"><img src="${esc(voor.photo_url)}" alt=""></div>
+           <div class="bk-half r"><img src="${esc(na.photo_url)}" alt=""></div>
+           <img class="bk-ov" src="${ORIGIN}${OVERLAY_SRC}" alt="">`
+      return `<div class="bk">${binnenKaart}<div class="bk-lab">${lbl}</div></div>`
+    }
+    const [eerste, ...rest] = HOEKEN
+    pagina("Foto's", titel('Start naast', 'nu'), BEELD.workout, `
+    <p class="intro"><b>Links je start, rechts nu.</b> Zelfde hoek, zelfde houding.</p>
+    <div class="bks n${HOEKEN.length}">
+      <div class="bk-groot">${kaart(...eerste)}</div>
+      ${rest.length ? `<div class="bk-rest">${rest.map(h => kaart(...h)).join('')}</div>` : ''}
+    </div>`, 'center 55%')
   }
 
   // ── 6. Kracht: ranglijst ──
   const krachtRij = (o, i) => `<div class="rk">
+      <div class="th">${o.foto ? `<img src="${esc(o.foto)}" alt="" onerror="this.remove()">` : ''}</div>
       <div class="no">${String(i + 1).padStart(2, '0')}</div>
       <div class="mid"><div class="nm">${esc(o.name)}</div><div class="ds"><b>${esc(o.spier)}</b>. ${o.count}x gedaan${o.start != null && o.end != null ? `. Van ${num(o.start)} kg` : ''}</div></div>
       <div class="c"><div class="big">${o.end != null ? `${num(o.end)} kg` : '-'}</div><div class="sm">nu</div></div>
@@ -330,22 +342,27 @@ b{font-weight:700;color:#fff}
 .li-t{font-size:18px;line-height:1.45;color:#bdbdbd;margin-top:.6mm}
 /* Gewicht */
 .chart{display:block;margin-top:6mm}
-/* Foto's */
-.fotos{display:flex;gap:3mm;margin-top:5mm}
-.fk{flex:1;min-width:0}
-.fk .lab{margin-bottom:2mm}
-.fv{position:relative;height:84mm;overflow:hidden;background:#1c1c1c;border-radius:2.2mm;margin-bottom:3mm}
-.fotos.k1 .fv,.fotos.k2 .fv{height:84mm}
-.fv img{width:100%;height:100%;object-fit:cover;object-position:center top;display:block}
-.fdat{position:absolute;left:0;right:0;bottom:0;padding:7mm 3mm 2.4mm;background:linear-gradient(180deg,rgba(10,10,10,0),rgba(10,10,10,.85));font-size:15px;font-weight:800;letter-spacing:1px;text-transform:uppercase}
-.fdat span{font-weight:400;letter-spacing:.4px;color:#d0d0d0;margin-left:1.4mm;font-size:13px}
-.fdat.goud{color:${GOLD}}
+/* Foto's: MY ARC before/after-kaarten (4:5) */
+.bks{display:flex;gap:4mm;margin-top:5mm;align-items:flex-start}
+.bk{position:relative;width:100%;aspect-ratio:4/5;border-radius:3mm;overflow:hidden;background:#000}
+.bk-img{position:absolute;inset:0;width:100%;height:100%;display:block}
+.bk-half{position:absolute;top:0;bottom:0;width:50%;overflow:hidden}
+.bk-half.l{left:0}.bk-half.r{right:0}
+.bk-half img{width:100%;height:100%;object-fit:cover;object-position:center top}
+.bk-ov{position:absolute;inset:0;width:100%;height:100%;z-index:1}
+.bk-lab{position:absolute;top:2.6mm;left:3mm;z-index:2;font-size:15px;font-weight:800;letter-spacing:1.8px;text-transform:uppercase;color:${GOLD};text-shadow:0 1px 6px rgba(0,0,0,.8)}
+.bks.n1 .bk-groot{width:118mm;margin:0 auto}
+.bks.n2 .bk-groot,.bks.n2 .bk-rest{flex:1}
+.bks.n3 .bk-groot{width:122mm;flex:none}
+.bks.n3 .bk-rest{flex:1;display:flex;flex-direction:column;gap:3mm}
 /* Kracht */
 .leg{display:flex;gap:6mm;margin-top:3mm;font-size:17px;color:#bdbdbd}
 .leg b{font-weight:800}.leg .g b{color:${GOLD}}.leg .r b{color:${RED}}
 .rks{margin-top:2mm}
 .rk{display:flex;align-items:center;height:29.4mm;border-bottom:1px solid #1e1e1e}
-.rk .no{font-family:'Anton',sans-serif;font-size:28px;color:#3a3a3a;width:14mm;flex:none}
+.rk .th{width:18mm;height:18mm;border-radius:2.2mm;overflow:hidden;background:#1c1c1c;flex:none;margin-right:4mm}
+.rk .th img{width:100%;height:100%;object-fit:cover;display:block}
+.rk .no{font-family:'Anton',sans-serif;font-size:28px;color:#3a3a3a;width:13mm;flex:none}
 .rk .mid{flex:1;min-width:0}
 .rk .nm{font-family:'Anton',sans-serif;font-size:25px;line-height:1.1;text-transform:uppercase;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .rk .ds{font-size:17.5px;color:#bdbdbd;margin-top:1.4mm;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -361,12 +378,35 @@ ${body}
 </body></html>`
 }
 
-export function openTrajectForPrint(data, meta) {
-  const html = generateTrajectHTML(data, meta)
+// De before/after-kaarten tekenen zoals op de tracking-pagina en als JPEG
+// meegeven. Lukt een kaart niet (CORS), dan valt de PDF terug op HTML.
+async function maakKaarten(angles = {}) {
+  const uit = {}
+  await Promise.all(['front', 'side', 'back'].map(async k => {
+    const p = angles[k]
+    if (!p?.before) return
+    try {
+      const canvas = document.createElement('canvas')
+      const ok = await tekenTransformatie(canvas, p.before, p.after || p.before)
+      if (ok) uit[k] = canvas.toDataURL('image/jpeg', 0.9)
+    } catch (e) { console.warn('Transformatiekaart', k, 'via HTML:', e?.message) }
+  }))
+  return uit
+}
+
+// `bron` mag de data zelf zijn of een Promise ervan: dan gaat het venster al
+// open vóór het ophalen, zodat de pop-upblokker niet ingrijpt.
+export async function openTrajectForPrint(bron, meta) {
+  // Venster meteen openen (anders blokkeert de browser de pop-up na het wachten).
   const win = window.open('', '_blank', 'width=900,height=1000')
-  if (win) {
+  if (win) win.document.write('<body style="background:#0a0a0a;color:#fff;font:800 16px sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;margin:0">PDF maken...</body>')
+  let data
+  try { data = await bron } catch (e) { if (win) win.close(); throw e }
+  const kaarten = await maakKaarten(data?.angles)
+  const html = generateTrajectHTML(data, { ...meta, kaarten })
+  if (win && !win.closed) {
     // Kersten klikt zelf op "Download PDF" in het nieuwe venster.
-    win.document.write(html); win.document.close()
+    win.document.open(); win.document.write(html); win.document.close()
     return
   }
   // Pop-up geblokkeerd: printen via een verborgen iframe.
