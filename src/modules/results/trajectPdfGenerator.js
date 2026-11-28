@@ -1,368 +1,321 @@
 // src/modules/results/trajectPdfGenerator.js
-// Bouwt de eind-van-traject-PDF (HTML → print → PDF) in MY ARC-stijl.
-// Koppen gebruiken 'Poppins' (zwaar, 800/900) als merk-font.
+// Bouwt de eind-van-traject-PDF (HTML → print → PDF) in de MA COACHING
+// "PREP"-huisstijl: #0a0a0a, rood #E31837, koppen in Anton, tekst in Source Sans 3,
+// vaste A4-pagina's met logo linksboven en paginateller rechtsonder.
+// Geen CTA-pagina: dit rapport is voor bestaande klanten.
 
-const GOLD = '#ffd700'
-const LOGO = '/ma-coaching-logo.png'
-// Zelfde avatar als het coach-bericht op de client-home (ronde face-crop).
+const RED = '#E31837'
+const YEL = '#FFD700'
+const LOGO = `${typeof window !== 'undefined' ? window.location.origin : ''}/ma-coaching-wit.png`
+// Zelfde avatar als het coach-bericht op de client-home.
 const COACH_PHOTO = 'https://i.ibb.co/mCQzTZrZ/ea169061-c9f1-4b4d-ab88-fc746cbde003.jpg'
+const RIJEN_PER_PAGINA = 8
 
-// Thematische thumbnails voor de inleiding-kaartjes (workout / maaltijd / coach).
-// workout + meal worden nog aangeleverd; zet ze in /public op deze paden.
-const INTRO_THUMB = {
-  workout: '/intro-workout.jpg',
-  meal: '/intro-meal.jpg',
-  coach: '/intro-coach.jpg',
-}
-
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]))
+const txt = (s) => esc(s).replace(/\n/g, '<br>')
+const num = (n, dec = 1) => (n == null || isNaN(n)) ? '' : Number(n).toLocaleString('nl-NL', { maximumFractionDigits: dec })
 const fmtDate = (d) => {
   if (!d) return ''
   try { return new Date(d).toLocaleDateString('nl-NL', { day: 'numeric', month: 'long', year: 'numeric' }) } catch { return '' }
 }
-const monthsBetween = (a, b) => (b.getFullYear() - a.getFullYear()) * 12 + (b.getMonth() - a.getMonth()) - (b.getDate() < a.getDate() ? 1 : 0)
-const esc = (s) => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]))
-const truncate = (s, n = 20) => { const t = String(s ?? ''); return t.length > n ? t.slice(0, n - 1).trimEnd() + '…' : t }
-
-// Kleur per spiergroep (zoals in het kracht-overzicht).
-const MUSCLE_COLOR = {
-  chest: '#ef4444', back: '#FFD700', legs: '#10b981', shoulders: '#f59e0b',
-  biceps: '#a855f7', triceps: '#06b6d4', glutes: '#ec4899', abs: '#ec4899', overig: '#94a3b8',
+const fmtKort = (d) => {
+  if (!d) return ''
+  try { return new Date(d).toLocaleDateString('nl-NL', { day: 'numeric', month: 'short', year: 'numeric' }) } catch { return '' }
 }
+const weken = (a, b) => Math.max(1, Math.round((new Date(b) - new Date(a)) / (7 * 86400000)))
+const tekenGetal = (n) => (n > 0 ? '+' : '') + num(n)
 
-// Mini staafgrafiek (sparkline) van de gewichtsprogressie van één oefening.
-function sparkHTML(series, baseColor) {
-  const vals = (series || []).filter(v => typeof v === 'number' && !isNaN(v))
-  if (vals.length < 2) return ''
-  const slice = vals.slice(-12)
-  const mn = Math.min(...slice), mx = Math.max(...slice), rng = mx - mn || 1
-  const minH = 5, maxH = 20
-  const ratio = slice[slice.length - 1] / (slice[0] || slice[slice.length - 1] || 1)
-  const accent = ratio >= 1.05 ? '#22c55e' : ratio <= 0.95 ? '#ef4444' : baseColor
-  return `<div class="spark">${slice.map((v, i) => {
-    const h = (minH + ((v - mn) / rng) * (maxH - minH)).toFixed(1)
-    const last = i === slice.length - 1
-    return `<span class="sbar" style="height:${h}px;background:${last ? accent : baseColor};opacity:${last ? 1 : 0.35}"></span>`
-  }).join('')}</div>`
-}
-
-// Kleine SVG-lijngrafiek voor het gewichtverloop.
-function weightChartSVG(series) {
+// Lijngrafiek gewicht: rode lijn, witte start- en eindpunt, grijze min/max.
+function gewichtGrafiek(series) {
   if (!series || series.length < 2) return ''
-  const W = 720, H = 260, pad = 40
+  const W = 690, H = 250, px = 54, py = 24
   const ws = series.map(s => Number(s.weight))
   const min = Math.min(...ws), max = Math.max(...ws)
   const range = max - min || 1
-  const x = (i) => pad + (i / (series.length - 1)) * (W - pad * 2)
-  const y = (v) => pad + (1 - (v - min) / range) * (H - pad * 2)
-  const pts = series.map((s, i) => `${x(i)},${y(Number(s.weight))}`).join(' ')
-  return `<svg viewBox="0 0 ${W} ${H}" width="100%" style="display:block">
-    <polyline points="${pts}" fill="none" stroke="${GOLD}" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
-    <circle cx="${x(0)}" cy="${y(ws[0])}" r="6" fill="#fff"/>
-    <circle cx="${x(series.length - 1)}" cy="${y(ws[ws.length - 1])}" r="6" fill="${GOLD}"/>
+  const x = (i) => px + (i / (series.length - 1)) * (W - px * 2)
+  const y = (v) => py + (1 - (v - min) / range) * (H - py * 2)
+  const pts = series.map((s, i) => `${x(i).toFixed(1)},${y(Number(s.weight)).toFixed(1)}`).join(' ')
+  return `<svg class="chart" viewBox="0 0 ${W} ${H}" width="100%">
+    <line x1="${px}" y1="${y(max)}" x2="${W - px}" y2="${y(max)}" stroke="#1e1e1e" stroke-width="1"/>
+    <line x1="${px}" y1="${y(min)}" x2="${W - px}" y2="${y(min)}" stroke="#1e1e1e" stroke-width="1"/>
+    <text x="${px - 10}" y="${y(max) + 5}" text-anchor="end" fill="#b0b0b0" font-size="14" font-weight="800" font-family="Source Sans 3">${num(max)}</text>
+    <text x="${px - 10}" y="${y(min) + 5}" text-anchor="end" fill="#b0b0b0" font-size="14" font-weight="800" font-family="Source Sans 3">${num(min)}</text>
+    <polyline points="${pts}" fill="none" stroke="${RED}" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
+    <circle cx="${x(0)}" cy="${y(ws[0])}" r="7" fill="#fff"/>
+    <circle cx="${x(series.length - 1)}" cy="${y(ws[ws.length - 1])}" r="7" fill="#fff"/>
   </svg>`
 }
 
+// Bericht van Kersten: kader met ronde foto, rood label en de tekst.
+const bericht = (html, label = 'Bericht van Kersten') => `<div class="msg">
+    <div class="msg-h"><img src="${COACH_PHOTO}" alt=""><span class="lab">${esc(label)}</span></div>
+    <div class="msg-t">${html}</div>
+  </div>`
+
+// Kleur van de krachtwinst: wit = goed, geel = midden, rood = slecht.
+const krachtKlasse = (pct) => pct == null ? 'rijk' : pct >= 10 ? '' : pct > 0 ? 'midden' : 'rijk'
+
 export function generateTrajectHTML(data, meta = {}) {
   const { weight, photoPair, angles = {}, strength = [], period } = data || {}
-  const clientName = esc(meta.clientName || 'Klant')
-  const firstName = esc((meta.clientName || '').trim().split(/\s+/)[0] || 'daar')
-  const hasCoachText = !!(meta.coachText || '').trim()
-  const coachText = esc(meta.coachText || '').replace(/\n/g, '<br>')
-  const hasJourney = !!(meta.journeyText || '').trim()
-  const journeyText = esc(meta.journeyText || '').replace(/\n/g, '<br>')
-  const hasPlan = !!(meta.planText || '').trim()
-  const planText = esc(meta.planText || '').replace(/\n/g, '<br>')
-  const hasClosing = hasCoachText || hasPlan
-  const hasWorkout = !!(meta.workoutText || '').trim()
-  const workoutText = esc(meta.workoutText || '').replace(/\n/g, '<br>')
-  const hasCover = !!(meta.coverText || '').trim()
-  const coverText = esc(meta.coverText || '').replace(/\n/g, '<br>')
-  const hasIntro = !!(meta.introText || '').trim()
-  const introText = esc(meta.introText || '').replace(/\n/g, '<br>')
-  const hasPhoto = !!(meta.photoText || '').trim()
-  const photoText = esc(meta.photoText || '').replace(/\n/g, '<br>')
+  const naam = (meta.clientName || 'Klant').trim()
+  const voornaam = naam.split(/\s+/)[0] || 'daar'
+  const t = (k) => (meta[k] || '').trim()
 
-  // Coach-bericht in de stijl van de client-home: ronde avatar + "BERICHT VAN
-  // KERSTEN" in goud + de tekst.
-  const coachMsg = (bodyHtml) => `<div class="coach-msg">
-    <img class="cm-photo" src="${COACH_PHOTO}"/>
-    <div class="cm-body">
-      <div class="cm-head">Bericht van Kersten</div>
-      ${bodyHtml}
+  const aantalWeken = period ? weken(period.start, period.end) : null
+  const periodeStr = period ? `${fmtDate(period.start)} tot ${fmtDate(period.end)}` : ''
+
+  // ── Kracht: platte lijst, gesorteerd op procent sterker ──
+  const oefeningen = strength.flatMap(g => g.exercises.map(ex => {
+    const heeftWinst = ex.start != null && ex.end != null && Number(ex.start) > 0
+    const pct = heeftWinst ? Math.round(((ex.end - ex.start) / ex.start) * 100) : null
+    return { ...ex, spier: g.label, pct, kgErbij: heeftWinst ? Math.round((ex.end - ex.start) * 10) / 10 : null }
+  })).sort((a, b) => (b.pct ?? -Infinity) - (a.pct ?? -Infinity))
+  const metWinst = oefeningen.filter(o => o.pct != null)
+  const gemPct = metWinst.length ? Math.round(metWinst.reduce((s, o) => s + o.pct, 0) / metWinst.length) : null
+  const sterker = metWinst.filter(o => o.pct > 0).length
+
+  // ── Foto's per hoek ──
+  const HOEKEN = [['front', 'Front'], ['side', 'Side'], ['back', 'Back']].filter(([k]) => angles[k]?.before)
+  const coverPaar = angles.front?.before
+    ? { voor: angles.front.before, na: angles.front.after || angles.front.before }
+    : photoPair ? { voor: photoPair.first, na: photoPair.last } : null
+
+  const pages = []
+
+  // ── 1. Cover ──
+  pages.push({ cover: true, html: `
+    <div class="ph">
+      ${coverPaar ? `<div class="half l"><img src="${esc(coverPaar.voor.photo_url)}" alt=""></div>
+      <div class="half r"><img src="${esc(coverPaar.na.photo_url)}" alt=""></div>
+      <div class="phlab l">Start</div><div class="phlab r">Nu</div>` : ''}
+      <div class="fade"></div>
     </div>
-  </div>`
-  const periodStr = period ? `${fmtDate(period.start)} t/m ${fmtDate(period.end)}` : ''
+    <div class="txt">
+      <div class="eyebrow">${aantalWeken ? `${aantalWeken} weken` : 'Transformatie'} met ${esc(voornaam)}</div>
+      <h1>Jouw<br>traject</h1>
+      <p>${t('coverText') ? txt(t('coverText')) : `${esc(naam)}. Van ${esc(periodeStr || 'je start tot nu')}.`}</p>
+      <div class="bar"></div>
+    </div>` })
 
-  // Inleiding-thumbnails: elke kaart een mini before/after in homepage-stijl
-  // (before | after + MA-overlay). Verschillende hoeken zodat ze variëren.
-  const availPairs = ['front', 'side', 'back'].map(k => angles[k]).filter(p => p?.before)
-  const fallbackPair = availPairs[0] || (photoPair ? { before: photoPair.first, after: photoPair.last } : null)
-  const pairFor = (k) => (angles[k]?.before ? angles[k] : fallbackPair)
-  const miniOf = (pair) => pair && pair.before ? `<div class="toc-mini">
-      <div class="tm-half l"><img src="${esc(pair.before.photo_url)}"/></div>
-      <div class="tm-half r"><img src="${esc((pair.after || pair.before).photo_url)}"/></div>
-      <img class="tm-ov" src="${LOGO}"/>
-    </div>` : ''
-  const singleThumb = (url, extra = '') => `<img class="toc-thumb ${extra}" src="${esc(url)}" onerror="this.style.display='none'"/>`
-
-  // Inhoudsopgave (dynamisch: optionele secties tellen mee in de nummering).
-  // Kaart 1 = transformatie (back); kracht = workout; voeding = maaltijd; coach = jij.
-  const sections = [
-    { t: 'Gewicht- & fotoprogressie', d: 'Je gewicht over de maanden, met front, side en back naast elkaar.', tail: miniOf(pairFor('back')) },
-    { t: 'Krachtprogressie per spiergroep', d: 'Je meest gedane oefeningen, van startgewicht naar eindgewicht.', tail: singleThumb(INTRO_THUMB.workout) },
-    ...(hasJourney ? [{ t: 'Voedingsprogressie', d: 'Jouw verhaal: hoe je binnenkwam en wat we hebben bereikt.', tail: singleThumb(INTRO_THUMB.meal) }] : []),
-    ...(hasClosing ? [{ t: 'Coach-woord & plan', d: 'Een persoonlijke boodschap en je vooruitzicht voor de komende tijd.', tail: singleThumb(INTRO_THUMB.coach, 'toc-coach') }] : []),
+  // ── 2. Inleiding: jouw traject in cijfers ──
+  const inhoud = [
+    ['Gewicht', 'Je gewicht per week, van start tot nu.'],
+    ...(HOEKEN.length ? [["Foto's", 'Front, side en back. Start naast nu.']] : []),
+    ['Kracht', 'Je meest gedane oefeningen, van startgewicht naar eindgewicht.'],
+    ...(t('journeyText') ? [['Voeding', 'Hoe je binnenkwam en wat we hebben bereikt.']] : []),
+    ...((t('coachText') || t('planText')) ? [['Van je coach', 'Een persoonlijk woord en je plan voor hierna.']] : []),
   ]
-  const tocHtml = sections.map((s, i) => `
-      <div class="toc-item">
-        <div class="toc-n">${String(i + 1).padStart(2, '0')}</div>
-        <div class="toc-txt"><div class="toc-t">${esc(s.t)}</div><div class="toc-d">${esc(s.d)}</div></div>
-        ${s.tail || ''}
-      </div>`).join('')
-
-  // Back/side/front als cover-stijl kaarten (before | after + MA-overlay).
-  const ANGLE_LABELS = { front: 'Front', side: 'Side', back: 'Back' }
-  const pairLabels = (pair) => {
-    if (!pair?.after) return { l: 'Maand 1', r: '' }
-    const m = Math.max(1, monthsBetween(new Date(pair.before.photo_date), new Date(pair.after.photo_date)) + 1)
-    return { l: 'Maand 1', r: `Maand ${m}` }
-  }
-  const coverCard = (pair) => {
-    const lb = pairLabels(pair)
-    return `<div class="ba-card">
-      <div class="bc-half l"><img src="${esc(pair.before.photo_url)}"/>${lb.l ? `<span class="bc-lbl">${lb.l}</span>` : ''}</div>
-      <div class="bc-half r"><img src="${esc((pair.after || pair.before).photo_url)}"/>${lb.r ? `<span class="bc-lbl">${lb.r}</span>` : ''}</div>
-      <img class="bc-ov" src="${LOGO}"/>
-    </div>`
-  }
-  const angleCols = ['back', 'side', 'front'].map(k => {
-    const p = angles[k]
-    if (!p || !p.before) return ''
-    return `<div class="ba-col"><div class="ba-col-h">${ANGLE_LABELS[k]}</div>${coverCard(p)}</div>`
-  }).join('')
-  const hasAngles = ['front', 'side', 'back'].some(k => angles[k]?.before)
-
-  // Foto-maandlabels
-  let photoLabels = { left: 'Maand 1', right: 'Maand 2' }
-  if (photoPair) {
-    const m = Math.max(1, monthsBetween(new Date(photoPair.first.photo_date), new Date(photoPair.last.photo_date)) + 1)
-    photoLabels = { left: 'Maand 1', right: `Maand ${m}` }
-  }
-
-  // Cover-visual: exact als de tracking-pagina (BeforeAfterCard) — 4:5-kaart met
-  // de before/after-foto's en de MA-logo-overlay er gecentreerd overheen, plus
-  // "Maand 1 / Maand X" op de foto.
-  const coverPhoto = photoPair ? `
-    <div class="cover-photo">
-      <div class="ba-half l"><img src="${esc(photoPair.first.photo_url)}"/><span class="m-lbl">${photoLabels.left}</span></div>
-      <div class="ba-half r"><img src="${esc(photoPair.last.photo_url)}"/><span class="m-lbl">${photoLabels.right}</span></div>
-      <img class="overlay" src="${LOGO}"/>
-    </div>` : `
-    <div class="cover-photo cover-photo--empty"><img class="overlay" src="${LOGO}"/></div>`
-
-  const weightBlock = weight ? `
-    <div class="stat-row">
-      <div class="stat"><div class="stat-num">${esc(weight.first.weight)}<span>kg</span></div><div class="stat-lbl">Start</div></div>
-      <div class="arrow">→</div>
-      <div class="stat"><div class="stat-num">${esc(weight.last.weight)}<span>kg</span></div><div class="stat-lbl">Nu</div></div>
-      <div class="diff ${weight.diff <= 0 ? 'good' : ''}">${weight.diff > 0 ? '+' : ''}${esc(weight.diff)} kg</div>
+  pages.push({ label: 'Inleiding', html: `
+    <h2>Jouw traject in cijfers</h2>
+    <p class="intro">${esc(voornaam)}, dit rapport laat zien wat je hebt neergezet. Alles komt uit je eigen logs in de app.</p>
+    <div class="tiles">
+      <div class="tile"><div class="lab">Gewicht</div><div class="n">${weight ? `${tekenGetal(weight.diff)} kg` : '-'}</div><p>${weight ? `Van ${num(weight.first.weight)} naar ${num(weight.last.weight)} kg.` : 'Geen gewicht gelogd.'}</p></div>
+      <div class="tile"><div class="lab">Weken</div><div class="n">${aantalWeken ?? '-'}</div><p>${period ? `Sinds ${fmtKort(period.start)}.` : 'Geen data.'}</p></div>
+      <div class="tile"><div class="lab">Kracht</div><div class="n">${gemPct != null ? `${tekenGetal(gemPct)}%` : '-'}</div><p>${metWinst.length ? `Gemiddeld over ${metWinst.length} oefeningen.` : 'Geen kracht gelogd.'}</p></div>
     </div>
-    ${weightChartSVG(weight.series)}
-  ` : `<div class="empty">Geen gewicht-data.</div>`
+    <h3>In dit rapport</h3>
+    <div class="toc">${inhoud.map(([k, d], i) => `<div class="toc-r"><div class="no">${String(i + 1).padStart(2, '0')}</div><div><div class="toc-t">${k}</div><div class="toc-d">${d}</div></div></div>`).join('')}</div>
+    ${t('introText') ? bericht(txt(t('introText'))) : ''}` })
 
-  const strengthBlock = strength.length ? `<div class="muscle-grid">${strength.map(g => {
-    const baseColor = MUSCLE_COLOR[g.muscle] || GOLD
-    return `<div class="muscle">
-      <div class="muscle-h"><span class="dot" style="background:${baseColor}"></span>${esc(g.label)}</div>
-      ${g.exercises.map(ex => {
-    const showFrom = ex.start != null && ex.end != null && ex.start !== ex.end
-    const kg = ex.end != null
-      ? `<span class="ex-kg">${showFrom ? `<span class="from">${esc(ex.start)}</span><span class="ar">→</span>` : ''}${esc(ex.end)}kg</span>`
-      : '<span class="ex-kg muted">—</span>'
-    return `<div class="ex">
-          <div class="ex-name"><span class="ex-nm" title="${esc(ex.name)}">${esc(truncate(ex.name, 20))}</span><span class="ex-count">${esc(ex.count)}×</span></div>
-          <div class="ex-right">${sparkHTML(ex.series, baseColor)}${kg}</div>
-        </div>`
-  }).join('')}
+  // ── 3. Gewicht ──
+  pages.push({ label: 'Gewicht', html: `
+    <h2>Gewicht</h2>
+    <p class="intro">${weight ? `Je startte op ${num(weight.first.weight)} kg en staat nu op ${num(weight.last.weight)} kg.` : 'Er is nog geen gewicht gelogd.'}</p>
+    ${weight ? `<div class="vs">
+      <div class="vs-k"><div class="lab w">Start</div><div class="big">${num(weight.first.weight)} kg</div><div class="sub">${fmtKort(weight.first.date)}</div></div>
+      <div class="vs-k"><div class="lab w">Nu</div><div class="big">${num(weight.last.weight)} kg</div><div class="sub">${fmtKort(weight.last.date)}</div></div>
+      <div class="vs-k rood"><div class="lab">Verschil</div><div class="big">${tekenGetal(weight.diff)} kg</div><div class="sub">in ${weken(weight.first.date, weight.last.date)} weken</div></div>
+    </div>
+    ${gewichtGrafiek(weight.series)}
+    <div class="box"><span class="lab y">Zo is het gemeten</span><br><b>${weight.series.length} weegmomenten</b> uit je logs in de app, van ${fmtKort(weight.first.date)} tot ${fmtKort(weight.last.date)}.</div>` : ''}
+    ${t('photoText') ? bericht(txt(t('photoText'))) : ''}` })
+
+  // ── 4. Foto's ──
+  if (HOEKEN.length) {
+    const kolom = (k) => {
+      const p = angles[k]
+      return [p.before, p.after || p.before]
+    }
+    pages.push({ label: "Foto's", html: `
+    <h2>Foto's</h2>
+    <p class="intro">Links je start, rechts nu. Zelfde hoek, zelfde houding.</p>
+    <div class="fotos">${HOEKEN.map(([k, lbl]) => {
+      const [voor, na] = kolom(k)
+      return `<div class="frij">
+        <div class="lab">${lbl}</div>
+        <div class="fpaar">
+          <div class="fv"><img src="${esc(voor.photo_url)}" alt=""><div class="fdat">Start. ${fmtKort(voor.photo_date)}</div></div>
+          <div class="fv"><img src="${esc(na.photo_url)}" alt=""><div class="fdat">Nu. ${fmtKort(na.photo_date)}</div></div>
+        </div>
+      </div>`
+    }).join('')}</div>` , fotos: HOEKEN.length })
+  }
+
+  // ── 5. Kracht: ranglijst, 8 rijen per pagina ──
+  const krachtRij = (o, i) => `<div class="rk">
+      <div class="no">${String(i + 1).padStart(2, '0')}</div>
+      <div class="mid"><div class="nm">${esc(o.name)}</div><div class="ds">${esc(o.spier)}. ${o.count}x gedaan${o.start != null && o.end != null ? `. Van ${num(o.start)} kg` : ''}</div></div>
+      <div class="c"><div class="big">${o.end != null ? `${num(o.end)} kg` : '-'}</div><div class="sm">nu</div></div>
+      <div class="c ${krachtKlasse(o.pct)}"><div class="big">${o.pct != null ? `${tekenGetal(o.pct)}%` : '-'}</div><div class="sm">${o.kgErbij != null ? `${tekenGetal(o.kgErbij)} kg` : 'geen start'}</div></div>
     </div>`
-  }).join('')}</div>` : `<div class="empty">Geen kracht-data.</div>`
+  const legenda = `<div class="leg"><span><b>Wit</b> 10% of meer</span><span class="y"><b>Geel</b> tot 10%</span><span class="r"><b>Rood</b> gelijk of minder</span></div>`
+  if (!oefeningen.length) {
+    pages.push({ label: 'Kracht', html: `<h2>Kracht</h2><p class="intro">Er zijn nog geen trainingen gelogd.</p>${t('workoutText') ? bericht(txt(t('workoutText'))) : ''}` })
+  } else {
+    // Pagina 1: kop + legenda, en eventueel het bericht. Schat de hoogte van het
+    // bericht (±70 tekens per regel, 28,5 px per regel) en vul de rest met rijen
+    // van 111 px. Ruimte onder de legenda tot de voetregel: ±885 px.
+    const regels = t('workoutText') ? t('workoutText').split('\n').reduce((s, l) => s + Math.max(1, Math.ceil(l.length / 70)), 0) : 0
+    const berichtPx = regels ? 115 + regels * 28.5 : 0
+    const eerste = Math.min(RIJEN_PER_PAGINA - 1, Math.max(1, Math.floor((885 - berichtPx) / 111)))
+    const delen = [oefeningen.slice(0, eerste)]
+    for (let i = eerste; i < oefeningen.length; i += RIJEN_PER_PAGINA) delen.push(oefeningen.slice(i, i + RIJEN_PER_PAGINA))
+    delen.forEach((deel, d) => {
+      const start = d === 0 ? 0 : eerste + (d - 1) * RIJEN_PER_PAGINA
+      pages.push({ label: `Kracht ${String(start + 1).padStart(2, '0')} tot ${String(start + deel.length).padStart(2, '0')}`, html: `
+    ${d === 0 ? `<h2>Kracht</h2>
+    <p class="intro">${sterker} van de ${metWinst.length} oefeningen ben je sterker geworden. Gesorteerd op procent sterker.</p>
+    ${legenda}
+    ${t('workoutText') ? bericht(txt(t('workoutText'))) : ''}` : `<h2>Kracht</h2>`}
+    <div class="rks">${deel.map((o, i) => krachtRij(o, start + i)).join('')}</div>` })
+    })
+  }
 
-  return `<!DOCTYPE html><html lang="nl"><head><meta charset="utf-8"><title>Traject van ${clientName}</title>
+  // ── 6. Voeding ──
+  if (t('journeyText')) {
+    pages.push({ label: 'Voeding', html: `
+    <h2>Voeding</h2>
+    <p class="intro">Hoe je binnenkwam en wat we samen hebben bereikt.</p>
+    ${bericht(txt(t('journeyText')))}` })
+  }
+
+  // ── 7. Van je coach ──
+  if (t('coachText') || t('planText')) {
+    pages.push({ label: 'Van je coach', html: `
+    <h2>Van je coach</h2>
+    ${t('coachText') ? bericht(txt(t('coachText'))) : ''}
+    ${t('planText') ? `<div class="box plan"><span class="lab">Jouw plan voor hierna</span><div class="msg-t">${txt(t('planText'))}</div></div>` : ''}` })
+  }
+
+  const totaal = pages.length
+  const nr = (i) => `${String(i + 1).padStart(2, '0')} / ${String(totaal).padStart(2, '0')}`
+  const body = pages.map((p, i) => p.cover
+    ? `<div class="page cover">
+      <div class="top"><div class="brand"></div><div class="toplab">Traject ${esc(voornaam)}</div></div>
+      ${p.html}
+      <div class="ft"><div class="flogo"></div><span>${nr(i)}</span></div>
+    </div>`
+    : `<div class="page">
+      <div class="top"><div class="brand"></div><div class="toplab">${esc(p.label)}</div></div>
+      <div class="pg">${p.html}</div>
+      <div class="ft"><div class="flogo"></div><span>${nr(i)}</span></div>
+    </div>`).join('\n')
+
+  return `<!DOCTYPE html><html lang="nl"><head><meta charset="utf-8"><title>Traject ${esc(naam)}</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Anton&family=Source+Sans+3:wght@400;700;800&display=swap" rel="stylesheet">
 <style>
-  @import url('https://fonts.googleapis.com/css2?family=Poppins:ital,wght@0,400;0,600;0,700;0,800;0,900;1,800;1,900&display=swap');
-  * { margin: 0; padding: 0; box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-  @page { size: A4; margin: 0; }
-  body { font-family: 'Poppins', Arial, sans-serif; background: #000; color: #fff; }
-  .page { width: 210mm; height: 297mm; overflow: hidden; padding: 22mm 18mm 30mm; background: #000; page-break-after: always; position: relative; }
-  .page:last-child { page-break-after: auto; }
-  /* Vaste footer per pagina */
-  .foot { position: absolute; left: 0; right: 0; bottom: 12mm; height: 16mm; display: flex; align-items: center; justify-content: center; }
-  .foot img { height: 16mm; width: 60mm; object-fit: cover; object-position: center bottom; opacity: .9; }
-  .display { font-family: 'Poppins', sans-serif; font-weight: 900; }
-  .eyebrow { font-family: 'Poppins', sans-serif; font-weight: 800; font-size: 12px; letter-spacing: .16em; text-transform: uppercase; color: ${GOLD}; }
-  h1 { font-family: 'Poppins', sans-serif; font-weight: 900; font-size: 50px; line-height: 1; letter-spacing: -.02em; text-transform: uppercase; margin: 8px 0 6px; }
-  h2 { font-family: 'Poppins', sans-serif; font-weight: 800; font-size: 27px; letter-spacing: -.02em; text-transform: uppercase; margin-bottom: 18px; }
-  .muted { color: #9ca3af; }
-  .empty { color: #6b7280; padding: 24px 0; }
-  /* Cover */
-  .cover { padding: 0; display: flex; flex-direction: column; align-items: center; }
-  .cover-head { padding: 12mm 18mm 8mm; text-align: center; }
-  .cover-head .name { font-family: 'Poppins', sans-serif; font-weight: 800; font-size: 30px; text-transform: uppercase; letter-spacing: -.01em; color: ${GOLD}; margin-top: 2px; }
-  .cover-head .period { color: #9ca3af; margin-top: 8px; font-size: 13px; font-weight: 600; letter-spacing: .04em; }
-  /* 4:5-kaart, identiek aan de tracking-pagina */
-  .cover-photo { position: relative; width: 174mm; height: 217.5mm; background: transparent; border-radius: 18px; }
-  .cover-photo .ba-half { position: absolute; top: 0; bottom: 0; width: 50%; overflow: hidden; }
-  .cover-photo .ba-half.l { left: 0; border-top-left-radius: 18px; border-bottom-left-radius: 18px; }
-  .cover-photo .ba-half.r { right: 0; border-top-right-radius: 18px; border-bottom-right-radius: 18px; }
-  .cover-photo .ba-half img { width: 100%; height: 100%; object-fit: cover; }
-  .cover-photo .overlay { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: fill; pointer-events: none; z-index: 1; border-radius: 18px; }
-  .cover-photo .m-lbl { position: absolute; bottom: 13%; left: 0; right: 0; text-align: center; font-family: 'Poppins', sans-serif; font-weight: 900; font-style: italic; font-size: 30px; color: #fff; z-index: 2; }
-  .cover-photo--empty { display: flex; align-items: center; justify-content: center; }
-  .cover.has-msg .cover-photo { width: 150mm; height: 187.5mm; }
-  .cover-msg { width: 100%; box-sizing: border-box; padding: 16px 18mm 0; }
-  /* Weight */
-  .stat-row { display: flex; align-items: center; gap: 24px; margin-bottom: 24px; }
-  .stat-num { font-family: 'Poppins', sans-serif; font-weight: 900; font-size: 48px; letter-spacing: -.03em; }
-  .stat-num span { font-size: 18px; color: #9ca3af; margin-left: 4px; font-weight: 700; }
-  .stat-lbl { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: #6b7280; font-weight: 700; }
-  .arrow { font-size: 34px; color: ${GOLD}; }
-  .diff { margin-left: auto; font-family: 'Poppins', sans-serif; font-weight: 900; font-size: 28px; color: #ef4444; }
-  .diff.good { color: #22c55e; }
-  /* Strength */
-  .muscle-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-  .muscle { border: 1px solid rgba(255,255,255,.08); border-radius: 12px; padding: 11px 13px; background: #141414; }
-  .muscle-h { font-family: 'Poppins', sans-serif; font-weight: 800; font-size: 13px; color: ${GOLD}; text-transform: uppercase; letter-spacing: .04em; margin-bottom: 7px; display: flex; align-items: center; gap: 7px; }
-  .muscle-h .dot { width: 9px; height: 9px; border-radius: 3px; flex-shrink: 0; }
-  .ex { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 0; border-top: 1px solid rgba(255,255,255,.05); }
-  .ex:first-of-type { border-top: none; }
-  .ex-name { flex: 1 1 auto; min-width: 0; display: flex; align-items: baseline; font-size: 13px; font-weight: 700; overflow: hidden; }
-  .ex-nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .ex-count { color: #6b7280; font-size: 11px; margin-left: 6px; flex-shrink: 0; }
-  .ex-right { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
-  .spark { display: flex; align-items: flex-end; gap: 1px; height: 20px; }
-  .sbar { width: 3px; border-radius: 1px; display: block; }
-  .ex-kg { font-family: 'Poppins', sans-serif; font-weight: 800; font-size: 14px; color: ${GOLD}; line-height: 1; white-space: nowrap; text-align: right; }
-  .ex-kg .from { color: #9ca3af; font-weight: 700; }
-  .ex-kg .ar { color: ${GOLD}; margin: 0 3px; }
-  .ex-kg.muted { color: #6b7280; }
-  /* Inleiding */
-  .intro { font-size: 17px; line-height: 1.7; color: #d1d5db; margin-bottom: 30px; max-width: 155mm; }
-  .toc { display: flex; flex-direction: column; gap: 12px; }
-  .toc-item { display: flex; align-items: center; gap: 16px; border: 1px solid rgba(255,255,255,.08); border-radius: 14px; padding: 14px 16px; background: #141414; }
-  .toc-n { font-family: 'Poppins', sans-serif; font-weight: 900; font-size: 22px; color: ${GOLD}; line-height: 1; min-width: 34px; }
-  .toc-txt { flex: 1; }
-  .toc-t { font-family: 'Poppins', sans-serif; font-weight: 800; font-size: 17px; color: #fff; }
-  .toc-d { font-size: 14px; color: #9ca3af; margin-top: 3px; line-height: 1.5; }
-  .toc-thumb { width: 58px; height: 72px; object-fit: cover; object-position: center; border-radius: 10px; flex-shrink: 0; background: #0a0a0a; }
-  .toc-thumb.toc-coach { object-position: center top; }
-  .toc-mini { position: relative; width: 58px; height: 72px; flex-shrink: 0; display: flex; background: #111; }
-  .toc-mini .tm-half { width: 50%; overflow: hidden; }
-  .toc-mini .tm-half.l { border-top-left-radius: 10px; border-bottom-left-radius: 10px; }
-  .toc-mini .tm-half.r { border-top-right-radius: 10px; border-bottom-right-radius: 10px; }
-  .toc-mini .tm-half img { width: 100%; height: 100%; object-fit: cover; }
-  .toc-mini .tm-ov { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: fill; border-radius: 10px; }
-  /* Progressie-pagina (foto + gewicht) */
-  .pcol { display: flex; flex-direction: column; }
-  .wprog { flex: 0 0 auto; margin-bottom: 14px; }
-  .wprog .stat-row { margin-bottom: 10px; }
-  .wprog svg { display: block; height: 42mm; width: auto; max-width: 100%; margin: 0 auto; }
-  .ba-grid { flex: 1 1 0; min-height: 0; display: flex; gap: 12px; align-items: flex-start; }
-  .ba-col { flex: 1; display: flex; flex-direction: column; min-width: 0; }
-  .ba-col-h { font-family: 'Poppins', sans-serif; font-weight: 800; font-size: 14px; color: ${GOLD}; text-transform: uppercase; letter-spacing: .04em; text-align: center; margin-bottom: 8px; }
-  .ba-card { position: relative; width: 100%; aspect-ratio: 4 / 5; background: #111; }
-  .ba-card .bc-half { position: absolute; top: 0; bottom: 0; width: 50%; overflow: hidden; }
-  .ba-card .bc-half.l { left: 0; border-top-left-radius: 12px; border-bottom-left-radius: 12px; }
-  .ba-card .bc-half.r { right: 0; border-top-right-radius: 12px; border-bottom-right-radius: 12px; }
-  .ba-card .bc-half img { width: 100%; height: 100%; object-fit: cover; }
-  .ba-card .bc-ov { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: fill; border-radius: 12px; z-index: 1; }
-  .ba-card .bc-lbl { position: absolute; bottom: 9%; left: 0; right: 0; text-align: center; font-family: 'Poppins', sans-serif; font-weight: 900; font-style: italic; font-size: 14px; color: #fff; z-index: 2; }
-  /* Coach message */
-  .msg { font-size: 17px; line-height: 1.7; color: #e5e7eb; white-space: pre-wrap; }
-  .coach-msg { display: flex; gap: 14px; align-items: flex-start; }
-  .cm-photo { width: 56px; height: 56px; border-radius: 50%; object-fit: cover; flex-shrink: 0; border: 2px solid rgba(255,215,0,.45); background: #f0f0f0; }
-  .cm-body { flex: 1; min-width: 0; }
-  .cm-head { font-family: 'Poppins', sans-serif; font-weight: 800; font-size: 11px; color: ${GOLD}; text-transform: uppercase; letter-spacing: .1em; margin-bottom: 6px; }
-  .cm-text { font-size: 15px; line-height: 1.6; color: rgba(255,255,255,.78); font-weight: 500; white-space: pre-wrap; }
-  .cm-wrap { margin-top: 22px; }
-  .cm-top { flex: 0 0 auto; margin-bottom: 20px; }
-  .plan { margin-top: 20px; border-top: 1px solid rgba(255,215,0,.25); padding-top: 16px; }
-  .plan-h { font-family: 'Poppins', sans-serif; font-weight: 800; font-size: 15px; color: ${GOLD}; text-transform: uppercase; letter-spacing: .04em; margin-bottom: 10px; }
+@page{size:A4;margin:0}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+body{background:#161616;color:#fff;font-family:'Source Sans 3',system-ui,sans-serif;padding:6mm 0}
+.page{position:relative;width:210mm;height:297mm;background:#0a0a0a;overflow:hidden;margin:0 auto 6mm;page-break-after:always}
+.page:last-child{page-break-after:auto}
+.dl-btn{position:fixed;top:14px;right:14px;z-index:99;background:${RED};color:#fff;border:none;border-radius:8px;padding:12px 18px;font:800 13px 'Source Sans 3',sans-serif;letter-spacing:.6px;text-transform:uppercase;cursor:pointer}
+@media print{body{background:#0a0a0a;padding:0}.page{margin:0}.dl-btn{display:none}}
+h1,h2,h3{font-weight:400}
+.top{position:absolute;top:6.4mm;left:12mm;right:12mm;display:flex;justify-content:space-between;align-items:flex-start;z-index:3}
+.brand{width:13.4mm;height:12mm;background:url(${LOGO}) left top/contain no-repeat}
+.toplab{margin-top:2.6mm;font-size:11px;font-weight:800;letter-spacing:2px;text-transform:uppercase;color:#8a8a8a}
+.ft{position:absolute;bottom:4.6mm;left:12mm;right:12mm;display:flex;justify-content:space-between;align-items:flex-end;font-size:10.5px;font-weight:800;letter-spacing:2.2px;text-transform:uppercase;color:#666}
+.flogo{width:5.6mm;height:5mm;background:url(${LOGO}) left bottom/contain no-repeat;opacity:.5}
+.lab{font-size:13px;font-weight:800;letter-spacing:1.8px;text-transform:uppercase;color:${RED}}
+.lab.y{color:${YEL}}
+.lab.w{color:#fff}
+/* Cover */
+.cover .ph{position:absolute;top:0;left:0;right:0;height:210mm;background:#1b1512}
+.cover .half{position:absolute;top:0;bottom:0;width:50%;overflow:hidden}
+.cover .half.l{left:0}.cover .half.r{right:0;border-left:2px solid #0a0a0a}
+.cover .half img{width:100%;height:100%;object-fit:cover;object-position:center top;display:block}
+.cover .phlab{position:absolute;top:24mm;z-index:2;font-size:15px;font-weight:800;letter-spacing:3px;text-transform:uppercase;text-shadow:0 2px 10px rgba(0,0,0,.7)}
+.cover .phlab.l{left:12mm}.cover .phlab.r{left:calc(50% + 6mm)}
+.cover .ph .fade{position:absolute;inset:0;background:linear-gradient(180deg,rgba(10,10,10,.34) 0%,rgba(10,10,10,.12) 16%,rgba(10,10,10,.5) 36%,rgba(10,10,10,.74) 52%,rgba(10,10,10,.9) 76%,#0a0a0a 100%)}
+.cover .txt{position:absolute;left:0;right:0;top:115mm;text-align:center;padding:0 12mm}
+.cover .eyebrow{font-size:15px;font-weight:800;letter-spacing:3px;color:${RED};text-transform:uppercase}
+.cover h1{font-family:'Anton',sans-serif;font-size:118px;line-height:1.02;text-transform:uppercase;margin-top:4mm;text-shadow:0 2px 18px rgba(0,0,0,.55)}
+.cover p{font-size:20.5px;line-height:1.5;color:#d6d6d6;margin:6mm auto 0;max-width:150mm}
+.cover .bar{width:16mm;height:2px;background:${RED};margin:8mm auto 0}
+/* Inhoudspagina's */
+.pg{padding:20mm 12mm 0}
+.pg h2{font-family:'Anton',sans-serif;font-size:38px;text-transform:uppercase;line-height:1.08}
+.pg .intro{font-size:19px;line-height:1.45;color:#d0d0d0;margin-top:2.4mm}
+.pg h3{font-family:'Anton',sans-serif;font-size:24px;text-transform:uppercase;margin-top:7mm}
+.tiles{display:flex;gap:3.4mm;margin-top:6mm}
+.tile{flex:1;border:1px solid #2a2a2a;padding:4.6mm 4.6mm 5mm}
+.tile .n{font-family:'Anton',sans-serif;font-size:54px;line-height:1;margin-top:3mm;white-space:nowrap}
+.tile p{font-size:18px;line-height:1.4;color:#d0d0d0;margin-top:3mm}
+.toc{margin-top:2mm}
+.toc-r{display:flex;align-items:center;padding:3.6mm 0;border-bottom:1px solid #1e1e1e}
+.toc-r .no{font-family:'Anton',sans-serif;font-size:28px;color:${RED};width:16mm;flex:none}
+.toc-t{font-family:'Anton',sans-serif;font-size:25px;line-height:1.1;text-transform:uppercase}
+.toc-d{font-size:17.5px;color:#bdbdbd;margin-top:1mm}
+.box{margin-top:6mm;border:1px solid #2a2a2a;padding:4.6mm 5mm 5mm;font-size:18px;line-height:1.5;color:#d0d0d0}
+.box b{color:#fff;font-weight:800}
+.msg{margin-top:6mm;border:1px solid #2a2a2a;padding:4.6mm 5mm 5mm}
+.msg-h{display:flex;align-items:center;gap:3.4mm}
+.msg-h img{width:12mm;height:12mm;border-radius:50%;object-fit:cover;background:#1c1c1c;flex:none}
+.msg-t{font-size:19px;line-height:1.5;color:#d0d0d0;margin-top:3.4mm}
+.plan .msg-t{margin-top:2.6mm}
+/* Gewicht */
+.vs{display:flex;gap:3.4mm;margin-top:6mm}
+.vs-k{flex:1;border:1px solid #2a2a2a;padding:4.6mm 4.6mm 5mm}
+.vs-k.rood{border-color:${RED}}
+.vs-k .big{font-family:'Anton',sans-serif;font-size:44px;line-height:1;margin-top:3mm;white-space:nowrap}
+.vs-k .sub{font-size:17px;color:#bdbdbd;margin-top:2.4mm}
+.chart{display:block;margin-top:6mm}
+/* Foto's */
+.fotos{margin-top:4mm}
+.frij{margin-top:4mm}
+.fpaar{display:flex;gap:2mm;margin-top:2mm}
+.fv{flex:1;position:relative;height:66mm;overflow:hidden;background:#1c1c1c;border-radius:2.2mm}
+.fv img{width:100%;height:100%;object-fit:cover;object-position:center top;display:block}
+.fdat{position:absolute;left:0;right:0;bottom:0;padding:6mm 3mm 2.4mm;background:linear-gradient(180deg,rgba(10,10,10,0),rgba(10,10,10,.85));font-size:13px;font-weight:800;letter-spacing:.8px;text-transform:uppercase;text-shadow:0 1px 6px rgba(0,0,0,.6)}
+/* Kracht */
+.leg{display:flex;gap:6mm;margin-top:3mm;font-size:17px;color:#d0d0d0}
+.leg b{font-weight:800;color:#fff}.leg .y b{color:${YEL}}.leg .r b{color:${RED}}
+.rks{margin-top:3mm}
+.rk{display:flex;align-items:center;height:29.4mm;border-bottom:1px solid #1e1e1e}
+.rk .no{font-family:'Anton',sans-serif;font-size:28px;color:#3a3a3a;width:14mm;flex:none}
+.rk .mid{flex:1;min-width:0}
+.rk .nm{font-family:'Anton',sans-serif;font-size:25px;line-height:1.1;text-transform:uppercase;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rk .ds{font-size:17.5px;color:#bdbdbd;margin-top:1.4mm;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rk .c{width:30mm;flex:none;text-align:right}
+.rk .big{font-family:'Anton',sans-serif;font-size:31px;line-height:1;color:#fff;white-space:nowrap}
+.rk .sm{font-size:13px;font-weight:800;letter-spacing:.8px;text-transform:uppercase;color:#b0b0b0;margin-top:2.2mm;white-space:nowrap}
+.rk .c.midden .big,.rk .c.midden .sm{color:${YEL}}
+.rk .c.rijk .big,.rk .c.rijk .sm{color:${RED}}
 </style></head><body>
-
-  <div class="page cover${hasCover ? ' has-msg' : ''}">
-    <div class="cover-head">
-      <div class="eyebrow">Transformatie</div>
-      <h1>Jouw traject</h1>
-      <div class="name">${clientName}</div>
-      ${periodStr ? `<div class="period">${esc(periodStr)}</div>` : ''}
-    </div>
-    ${coverPhoto}
-    ${hasCover ? `<div class="cover-msg">${coachMsg(`<div class="cm-text">${coverText}</div>`)}</div>` : ''}
-  </div>
-
-  <div class="page">
-    <div class="eyebrow">Inleiding</div>
-    <h2>Jouw traject in beeld</h2>
-    <p class="intro">Beste ${firstName}, in dit rapport blikken we samen terug op jouw traject. Van je eerste tot je laatste dag hebben we alles bijgehouden. Hieronder zie je zwart-op-wit wat er is veranderd. Wees trots op wat je hebt neergezet.</p>
-    <div class="toc">${tocHtml}</div>
-    ${hasIntro ? `<div class="cm-wrap">${coachMsg(`<div class="cm-text">${introText}</div>`)}</div>` : ''}
-    <div class="foot"><img src="${LOGO}"/></div>
-  </div>
-
-  <div class="page pcol">
-    <div class="eyebrow">Progressie</div>
-    <h2>Foto- &amp; gewichtsprogressie</h2>
-    ${hasPhoto ? `<div class="cm-top">${coachMsg(`<div class="cm-text">${photoText}</div>`)}</div>` : ''}
-    <div class="wprog">${weightBlock}</div>
-    ${hasAngles ? `<div class="ba-grid">${angleCols}</div>` : `<div class="empty">Nog geen front/side/back-foto's.</div>`}
-    <div class="foot"><img src="${LOGO}"/></div>
-  </div>
-
-  <div class="page">
-    <div class="eyebrow">Kracht</div>
-    <h2>Krachtprogressie per spiergroep</h2>
-    ${hasWorkout ? `<div class="cm-top">${coachMsg(`<div class="cm-text">${workoutText}</div>`)}</div>` : ''}
-    ${strengthBlock}
-    <div class="foot"><img src="${LOGO}"/></div>
-  </div>
-
-  ${hasJourney ? `<div class="page">
-    <div class="eyebrow">Voeding</div>
-    <h2>Voedingsprogressie</h2>
-    ${coachMsg(`<div class="cm-text">${journeyText}</div>`)}
-    <div class="foot"><img src="${LOGO}"/></div>
-  </div>` : ''}
-
-  ${hasClosing ? `<div class="page">
-    <div class="eyebrow">Van je coach</div>
-    <h2>Coach-woord &amp; plan</h2>
-    ${coachMsg(`
-      ${hasCoachText ? `<div class="cm-text">${coachText}</div>` : ''}
-      ${hasPlan ? `<div class="plan"><div class="plan-h">Jouw plan &amp; vooruitzicht</div><div class="cm-text">${planText}</div></div>` : ''}
-    `)}
-    <div class="foot"><img src="${LOGO}"/></div>
-  </div>` : ''}
-
+<button class="dl-btn" onclick="window.print()">Download PDF</button>
+${body}
 </body></html>`
 }
 
 export function openTrajectForPrint(data, meta) {
   const html = generateTrajectHTML(data, meta)
-  const loading = document.createElement('div')
-  loading.style.cssText = 'position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);background:#000;color:#fff;padding:20px 40px;font:700 13px sans-serif;letter-spacing:2px;text-transform:uppercase;z-index:99999'
-  loading.textContent = 'PDF MAKEN...'
-  document.body.appendChild(loading)
-  const win = window.open('', '_blank', 'width=900,height=700')
+  const win = window.open('', '_blank', 'width=900,height=1000')
   if (win) {
+    // Kersten klikt zelf op "Download PDF" in het nieuwe venster.
     win.document.write(html); win.document.close()
-    win.onload = () => setTimeout(() => win.print(), 900)
-  } else {
-    const iframe = document.createElement('iframe')
-    iframe.style.cssText = 'position:fixed;width:0;height:0;border:0'
-    document.body.appendChild(iframe)
-    const doc = iframe.contentDocument || iframe.contentWindow.document
-    doc.open(); doc.write(html); doc.close()
-    setTimeout(() => { iframe.contentWindow.focus(); iframe.contentWindow.print(); setTimeout(() => document.body.removeChild(iframe), 1500) }, 1000)
+    return
   }
-  if (document.body.contains(loading)) document.body.removeChild(loading)
+  // Pop-up geblokkeerd: printen via een verborgen iframe.
+  const iframe = document.createElement('iframe')
+  iframe.style.cssText = 'position:fixed;width:0;height:0;border:0'
+  document.body.appendChild(iframe)
+  const doc = iframe.contentDocument || iframe.contentWindow.document
+  doc.open(); doc.write(html); doc.close()
+  const go = () => { iframe.contentWindow.focus(); iframe.contentWindow.print(); setTimeout(() => document.body.removeChild(iframe), 1500) }
+  const fonts = iframe.contentDocument?.fonts
+  if (fonts?.ready) fonts.ready.then(() => setTimeout(go, 300), () => setTimeout(go, 300))
+  else setTimeout(go, 1500)
 }
