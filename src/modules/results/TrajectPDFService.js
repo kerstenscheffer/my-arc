@@ -51,13 +51,21 @@ export default class TrajectPDFService {
       sb.from('clients').select(KOLOMMEN).eq('id', clientId).maybeSingle().then(r => r, () => ({ data: null })),
       sb.from('weight_challenge_logs').select('date, weight').eq('client_id', clientId).not('weight', 'is', null)
         .order('date', { ascending: false }).limit(1).then(r => r, () => ({ data: [] })),
-      sb.from('client_checkins').select('checkin_date, trots_op').eq('client_id', clientId)
-        .not('trots_op', 'is', null).order('checkin_date', { ascending: true }).then(r => r, () => ({ data: [] })),
+      sb.from('client_checkins').select('checkin_date, trots_op, kon_beter, struggles, vastgelopen').eq('client_id', clientId)
+        .order('checkin_date', { ascending: true }).then(r => r, () => ({ data: [] })),
     ])
-    const trots = (checkins.data || [])
-      .map(c => ({ datum: c.checkin_date, tekst: String(c.trots_op || '').trim() }))
-      .filter(c => c.tekst.length > 3 && !/^(nvt|n\.v\.t\.?|geen|nee|-)$/i.test(c.tekst))
-    return { client: cl.data || {}, laatsteWeging: (laatste.data || [])[0] || null, trots }
+    // Lege antwoorden ("nvt", "-", "ik vond niks lastig") tellen niet mee.
+    const leeg = (t) => t.length <= 3 || /^(nvt|n\.v\.t\.?|geen|nee|-+|(ik vond )?(niks|niets)( lastig)?)\.?$/i.test(t)
+    const schoon = (v) => String(v || '').trim()
+    const rijen = checkins.data || []
+    const trots = rijen
+      .map(c => ({ datum: c.checkin_date, tekst: schoon(c.trots_op) }))
+      .filter(c => !leeg(c.tekst))
+    // "Wat vond je lastig": kon_beter, aangevuld met struggles/vastgelopen (oudere formulieren).
+    const lastig = rijen
+      .map(c => ({ datum: c.checkin_date, tekst: [...new Set([c.kon_beter, c.struggles, c.vastgelopen].map(schoon).filter(t => !leeg(t)))].join('\n') }))
+      .filter(c => c.tekst)
+    return { client: cl.data || {}, laatsteWeging: (laatste.data || [])[0] || null, trots, lastig }
   }
 
   // Alle voortgangsfoto's gegroepeerd per hoek (voor de fotokiezer in de tab).

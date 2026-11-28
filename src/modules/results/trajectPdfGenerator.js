@@ -156,35 +156,43 @@ export function generateTrajectHTML(data, meta = {}) {
     <div class="toc">${inhoud.map((k, i) => `<div class="toc-r"><span class="no">${String(i + 1).padStart(2, '0')}</span><span class="toc-t">${k}</span></div>`).join('')}</div>
     ${t('introText') ? bericht(txt(t('introText'))) : ''}`)
 
-  // ── 3. Binnen tegenover nu (intake) ──
-  // Past alles niet onder de kopfoto, dan krijgt "trots" een eigen pagina,
-  // en zo nodig ook de intake-citaten.
+  // ── 3. Binnen tegenover nu (intake + check-ins) ──
+  // Blokken: tabel, intake-citaten, trots, lastig. Ze worden op volgorde in
+  // pagina's gepakt; wat niet meer past onder de kopfoto gaat naar een
+  // vervolgpagina "Jouw verhaal".
   const bRijen = binnen.rijen || []
   const bVragen = (binnen.vragen || []).map(v => ({ ...v, tekst: kort(v.tekst, 320) }))
   const bTrots = (binnen.trots || []).map(x => ({ ...x, tekst: kort(x.tekst, 220) }))
-  if (bRijen.length || bVragen.length || bTrots.length) {
-    const lijstPx = (items) => items.length ? 60 + items.reduce((h, it) => h + 34 + regelsVan(it.tekst) * 27, 0) : 0
+  const bLastig = (binnen.lastig || []).map(x => ({ ...x, tekst: kort(x.tekst, 220) }))
+  if (bRijen.length || bVragen.length || bTrots.length || bLastig.length) {
+    const lijstPx = (items) => 60 + items.reduce((h, it) => h + 34 + regelsVan(it.tekst) * 27, 0)
+    const lijst = (lab, items, sleutel) => `<div class="lijst"><div class="lab sec">${lab}</div>${items.map(it => `<div class="li"><div class="li-k">${sleutel(it)}</div><div class="li-t">${txt(it.tekst)}</div></div>`).join('')}</div>`
+    const blokken = [
+      ...(bVragen.length ? [{ px: lijstPx(bVragen), html: lijst('Je kwam binnen met', bVragen, v => esc(v.label)) }] : []),
+      ...(bTrots.length ? [{ px: lijstPx(bTrots), html: lijst('Waar je trots op was', bTrots, x => fmtKort(x.datum)) }] : []),
+      ...(bLastig.length ? [{ px: lijstPx(bLastig), html: lijst('Wat je lastig vond', bLastig, x => fmtKort(x.datum)) }] : []),
+    ]
     const introPx = 50
-    const tabelPx = bRijen.length ? 40 + bRijen.length * 76 : 0
     const tabel = bRijen.length ? `<div class="bn">
       <div class="bn-h"><span></span><span class="lab grijs">Binnen</span><span class="lab">Nu</span></div>
       ${bRijen.map(r => `<div class="bn-r"><div class="bn-l">${esc(r.label)}</div><div class="bn-v oud">${esc(r.binnen || '-')}</div><div class="bn-v">${esc(r.nu)}</div></div>`).join('')}
     </div>` : ''
-    const lijst = (lab, items, sleutel) => `<div class="lijst">${lab ? `<div class="lab sec">${lab}</div>` : ''}${items.map(it => `<div class="li"><div class="li-k">${sleutel(it)}</div><div class="li-t">${txt(it.tekst)}</div></div>`).join('')}</div>`
-    const vragenHtml = (lab) => bVragen.length ? lijst(lab, bVragen, v => esc(v.label)) : ''
-    const trotsHtml = (lab) => bTrots.length ? lijst(lab, bTrots, x => fmtKort(x.datum)) : ''
-    const intro = `<p class="intro">Zo kwam je binnen${binnen.datum ? ` op <b>${fmtDate(binnen.datum)}</b>` : ''}. <b>En zo ga je weg.</b></p>`
-    const kop = titel('Binnen tegenover', 'nu')
-    if (introPx + tabelPx + lijstPx(bVragen) + lijstPx(bTrots) <= RUIMTE) {
-      pagina('Intake', kop, STOCK.intake, `${intro}${tabel}${vragenHtml('Je kwam binnen met')}${trotsHtml('Waar je trots op was')}`)
-    } else if (introPx + tabelPx + lijstPx(bVragen) <= RUIMTE) {
-      pagina('Intake', kop, STOCK.intake, `${intro}${tabel}${vragenHtml('Je kwam binnen met')}`)
-      pagina('Check-ins', titel('Waar je trots', 'op was'), STOCK.trots, `<p class="intro">Uit je <b>wekelijkse check-ins</b>.</p>${trotsHtml('')}`)
-    } else {
-      pagina('Intake', kop, STOCK.intake, `${intro}${tabel}`)
-      if (bVragen.length) pagina('Intake', titel('Zo kwam je', 'binnen'), STOCK.intake, `<p class="intro">Je eigen antwoorden uit <b>de intake</b>.</p>${vragenHtml('')}`)
-      if (bTrots.length) pagina('Check-ins', titel('Waar je trots', 'op was'), STOCK.trots, `<p class="intro">Uit je <b>wekelijkse check-ins</b>.</p>${trotsHtml('')}`)
+    // Pagina's vullen: eerste pagina = intro + tabel, daarna blokken zolang ze passen.
+    const vellen = [{ px: introPx + (bRijen.length ? 40 + bRijen.length * 76 : 0), html: '' }]
+    for (const blok of blokken) {
+      const laatste = vellen[vellen.length - 1]
+      if (laatste.px + blok.px <= RUIMTE) { laatste.px += blok.px; laatste.html += blok.html }
+      else vellen.push({ px: introPx + blok.px, html: blok.html })
     }
+    vellen.forEach((v, i) => {
+      if (i === 0) {
+        pagina('Intake', titel('Binnen tegenover', 'nu'), STOCK.intake,
+          `<p class="intro">Zo kwam je binnen${binnen.datum ? ` op <b>${fmtDate(binnen.datum)}</b>` : ''}. <b>En zo ga je weg.</b></p>${tabel}${v.html}`)
+      } else {
+        pagina('Check-ins', titel('Jouw', 'verhaal'), STOCK.trots,
+          `<p class="intro">Uit je intake en je <b>wekelijkse check-ins</b>.</p>${v.html}`)
+      }
+    })
   }
 
   // ── 4. Gewicht ──

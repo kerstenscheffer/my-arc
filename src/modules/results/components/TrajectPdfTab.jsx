@@ -106,6 +106,7 @@ export default function TrajectPdfTab({ client, db }) {
   const [rijen, setRijen] = useState([])
   const [vragen, setVragen] = useState([])
   const [trots, setTrots] = useState([])
+  const [lastig, setLastig] = useState([])
   const [intakeDatum, setIntakeDatum] = useState(null)
 
   // Andere klant: teksten leeg.
@@ -114,7 +115,7 @@ export default function TrajectPdfTab({ client, db }) {
   // Intake + check-in trots laden en de vergelijking vooraf invullen.
   useEffect(() => {
     let cancelled = false
-    setRijen([]); setVragen([]); setTrots([]); setIntakeDatum(null)
+    setRijen([]); setVragen([]); setTrots([]); setLastig([]); setIntakeDatum(null)
     if (!client?.id || !db?.supabase) return
     setIntakeLaden(true)
     new TrajectPDFService(db.supabase).getIntake(client.id).then(res => {
@@ -122,6 +123,7 @@ export default function TrajectPdfTab({ client, db }) {
       setRijen(maakRijen(res))
       setVragen(INTAKE_VRAGEN.map(v => ({ ...v, tekst: String(res.client[v.key] || '').trim() })).filter(v => v.tekst))
       setTrots(res.trots.map((t, i) => ({ ...t, aan: i < 5 })))
+      setLastig((res.lastig || []).map((t, i) => ({ ...t, aan: i < 5 })))
       setIntakeDatum(res.client.intake_completed_at || res.client.coaching_start_date || null)
     }).catch(e => console.error('Intake laden mislukt:', e))
       .finally(() => { if (!cancelled) setIntakeLaden(false) })
@@ -166,6 +168,7 @@ export default function TrajectPdfTab({ client, db }) {
           rijen: rijen.filter(r => r.label.trim() && r.nu.trim()),
           vragen: vragen.filter(v => v.aan).map(v => ({ label: v.label, tekst: v.tekst })),
           trots: trots.filter(t => t.aan).map(t => ({ datum: t.datum, tekst: t.tekst })),
+          lastig: lastig.filter(t => t.aan).map(t => ({ datum: t.datum, tekst: t.tekst })),
         },
       })
     } catch (e) {
@@ -258,6 +261,16 @@ export default function TrajectPdfTab({ client, db }) {
             {trots.map((t, i) => (
               <label key={i} style={vinkRij}>
                 <input type="checkbox" checked={t.aan} onChange={e => setTrots(ts => ts.map((x, j) => j === i ? { ...x, aan: e.target.checked } : x))} style={vinkje} />
+                <div><div style={{ fontSize: T.tekst, fontWeight: 800, color: colors.textPrimary }}>{fmtDate(t.datum)}</div><div style={{ fontSize: T.tekst, fontWeight: 600, color: colors.textSecondary, lineHeight: 1.45, whiteSpace: 'pre-wrap' }}>{t.tekst}</div></div>
+              </label>
+            ))}
+          </Uitklap>
+
+          <Uitklap titel="Lastig (check-ins)" teller={intakeLaden ? '…' : `${lastig.filter(t => t.aan).length} van ${lastig.length} aan`}>
+            {lastig.length === 0 && <div style={{ fontSize: T.tekst, fontWeight: 700, color: colors.textSecondary }}>Geen check-ins gevonden.</div>}
+            {lastig.map((t, i) => (
+              <label key={i} style={vinkRij}>
+                <input type="checkbox" checked={t.aan} onChange={e => setLastig(ts => ts.map((x, j) => j === i ? { ...x, aan: e.target.checked } : x))} style={vinkje} />
                 <div><div style={{ fontSize: T.tekst, fontWeight: 800, color: colors.textPrimary }}>{fmtDate(t.datum)}</div><div style={{ fontSize: T.tekst, fontWeight: 600, color: colors.textSecondary, lineHeight: 1.45, whiteSpace: 'pre-wrap' }}>{t.tekst}</div></div>
               </label>
             ))}
