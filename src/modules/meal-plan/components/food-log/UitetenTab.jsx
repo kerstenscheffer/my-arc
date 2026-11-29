@@ -340,6 +340,33 @@ export default function UitetenTab({ db, client = null, onLog, isMobile, default
             )
           })}
         </div>
+        {(() => {
+          const stuks = /^(\d+)\s*stuk/i.exec(maatGerecht.portie)?.[1]
+          const nStuks = stuks ? Number(stuks) : 0
+          if (nStuks <= 1) return null
+          const max = Math.min(nStuks * 2, 12)
+          return (
+            <div style={{ padding: '0.5rem 0.9rem 0.65rem', borderTop: '1px solid rgba(255,255,255,0.08)' }}>
+              <div style={{ fontSize: '0.65rem', fontWeight: 900, color: 'rgba(255,255,255,0.38)', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: 7 }}>Per stuk</div>
+              <div style={{ display: 'flex', gap: 7, overflowX: 'auto', scrollbarWidth: 'none', WebkitOverflowScrolling: 'touch' }}>
+                {Array.from({ length: max }, (_, i) => i + 1).map(x => {
+                  const d = x / nStuks
+                  return (
+                    <button key={x} onClick={() => { tik(maatGerecht.id); zet(maatGerecht.id, { deel: d }); bewaarVorige(maatGerecht.id, d); setMaatOpen(null); setErbijVoorId(maatGerecht.id) }} style={{
+                      flexShrink: 0, minWidth: 54, padding: '0.45rem 0.3rem', borderRadius: 10, border: 'none',
+                      background: 'rgba(255,255,255,0.07)', color: '#fff', fontFamily: 'inherit', cursor: 'pointer',
+                      display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2,
+                      touchAction: 'manipulation', WebkitTapHighlightColor: 'transparent',
+                    }}>
+                      <span style={{ fontSize: '0.92rem', fontWeight: 900, lineHeight: 1.1 }}>{x}×</span>
+                      <span style={{ fontSize: '0.67rem', fontWeight: 800, opacity: 0.55 }}>{Math.round(maatGerecht.kcal * d)} kcal</span>
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+          )
+        })()}
         <style>{'@keyframes uitetenIn { from { opacity: 0 } to { opacity: 1 } }'}</style>
       </div>
     </div>
