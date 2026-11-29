@@ -367,6 +367,36 @@ export default function UitetenTab({ db, client = null, onLog, isMobile, default
             </div>
           )
         })()}
+        {(() => {
+          if (maatGerecht.groep !== 'Wijn') return null
+          if (!/^1 glas/.test(maatGerecht.portie)) return null
+          if (/6 cl|7 cl/.test(maatGerecht.portie)) return null
+          const clMatch = /(\d+)\s*cl/.exec(maatGerecht.portie)
+          const cl = clMatch ? Number(clMatch[1]) : 12.5
+          const glazen = Math.round(75 / cl)
+          return (
+            <div style={{ padding: '0.5rem 0.9rem 0.65rem', borderTop: '1px solid rgba(255,255,255,0.08)' }}>
+              <div style={{ fontSize: '0.65rem', fontWeight: 900, color: 'rgba(255,255,255,0.38)', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: 7 }}>Fles ({glazen} gl) delen met</div>
+              <div style={{ display: 'flex', gap: 7, overflowX: 'auto', scrollbarWidth: 'none', WebkitOverflowScrolling: 'touch' }}>
+                {[null, 2, 3, 4, 5].map(p => {
+                  const d = p ? glazen / p : glazen
+                  const label = p ? `${p} pers.` : 'Alleen'
+                  return (
+                    <button key={p ?? 'alleen'} onClick={() => { tik(maatGerecht.id); zet(maatGerecht.id, { deel: d }); bewaarVorige(maatGerecht.id, d); setMaatOpen(null); setErbijVoorId(maatGerecht.id) }} style={{
+                      flexShrink: 0, minWidth: 54, padding: '0.45rem 0.3rem', borderRadius: 10, border: 'none',
+                      background: 'rgba(255,255,255,0.07)', color: '#fff', fontFamily: 'inherit', cursor: 'pointer',
+                      display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2,
+                      touchAction: 'manipulation', WebkitTapHighlightColor: 'transparent',
+                    }}>
+                      <span style={{ fontSize: '0.88rem', fontWeight: 900, lineHeight: 1.1 }}>{label}</span>
+                      <span style={{ fontSize: '0.67rem', fontWeight: 800, opacity: 0.55 }}>{Math.round(maatGerecht.kcal * d)} kcal</span>
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+          )
+        })()}
         <style>{'@keyframes uitetenIn { from { opacity: 0 } to { opacity: 1 } }'}</style>
       </div>
     </div>
