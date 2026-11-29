@@ -29,6 +29,23 @@ import useZoekLog from './useZoekLog'
 
 const plat = (t) => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
 
+function erbijNamenVoor(r) {
+  const { gang, soort, groep, naam: rnaam } = r
+  if (gang === 'na') return ['1 bol ijs', 'Koffie met een koekje of bonbon']
+  if (gang === 'hoofd' || gang === 'bij') {
+    if (soort === 'Steak en grill') return ['Kruidenboter', 'Pepersaus of champignonsaus', 'Friet']
+    if (soort === 'Burger') return ['Friet', 'Zoete aardappelfriet', 'Friet met mayo']
+    if (soort === 'Snackbar') return ['Mayonaise extra']
+    if (soort === 'Italiaans') return ['Brood met olijfolie of kruidenboter']
+    return ['Friet', 'Brood met olijfolie of kruidenboter']
+  }
+  if (gang === 'voor') return ['Brood met olijfolie of kruidenboter']
+  if (gang === 'drank' && (groep === 'Koffie en thee' || String(rnaam || '').toLowerCase().includes('koffie'))) {
+    return ['Koffie met een koekje of bonbon', 'Likeur (Licor 43, Baileys)']
+  }
+  return []
+}
+
 // Welke maat koos je de vorige keer bij dit gerecht? Per toestel onthouden; lukt het niet, dan zonder.
 const VORIGE_SLEUTEL = 'myarc_uiteten_maat'
 const leesVorige = () => { try { return JSON.parse(localStorage.getItem(VORIGE_SLEUTEL) || '{}') || {} } catch { return {} } }
@@ -99,6 +116,7 @@ export default function UitetenTab({ db, client = null, onLog, isMobile, default
   const [detail, setDetail] = useState(null) // id van het gerecht waarvan het detailscherm open staat
   const [bezig, setBezig] = useState(false)
   const [eigen, setEigen] = useState([])
+  const [erbijVoorId, setErbijVoorId] = useState(null)
 
   // Wat de coach zelf toevoegde, bovenop de vaste lijst.
   useEffect(() => {
@@ -107,6 +125,8 @@ export default function UitetenTab({ db, client = null, onLog, isMobile, default
       .eq('actief', true).eq('bron', 'coach').order('positie')
       .then(r => setEigen(r?.data || []), () => null)
   }, [db])
+
+  useEffect(() => { setErbijVoorId(null) }, [soort])
 
   const alle = useMemo(() => [...vasteLijst, ...eigen.map(r => ({ ...r, kcal: Number(r.kcal) || 0, eiwit: Number(r.eiwit) || 0, koolh: Number(r.koolh) || 0, vet: Number(r.vet) || 0 }))], [eigen])
   // Wat klanten het vaakst doen staat bovenaan (Kersten, 18 nov 2026); de rest in de volgorde van de lijst.
@@ -117,6 +137,16 @@ export default function UitetenTab({ db, client = null, onLog, isMobile, default
     return [...eerst.filter(s => lijst.includes(s)), DRINKEN, ...lijst.filter(s => !eerst.includes(s))]
   }, [alle])
   const opId = useMemo(() => new Map(alle.map(r => [r.id, r])), [alle])
+  const gekozenNamen = useMemo(() => new Set(Object.keys(gekozen).map(id => opId.get(id)?.naam).filter(Boolean)), [gekozen, opId])
+  const erbijGerecht = erbijVoorId ? opId.get(erbijVoorId) : null
+  const erbijItems = useMemo(() => {
+    if (!erbijGerecht) return []
+    const namen = erbijNamenVoor(erbijGerecht)
+    const gezien = new Set()
+    return namen.flatMap(naam =>
+      alle.filter(r => r.naam === naam && !gekozenNamen.has(r.naam) && !gezien.has(r.naam) && gezien.add(r.naam))
+    ).slice(0, 5)
+  }, [erbijGerecht, alle, gekozenNamen])
 
   // Zoeken gaat door alle soorten heen: "friet", "wijn", "carbonara". Elk gerecht één keer (Friet staat bij vier soorten).
   const zoekWoorden = useMemo(() => plat(zoek).split(/\s+/).filter(w => w.length >= 2), [zoek])
@@ -216,7 +246,7 @@ export default function UitetenTab({ db, client = null, onLog, isMobile, default
               ]
             : [
                 // Plus = de maatkeuze klapt open; pas na je keuze zit het gerecht in je etentje. Een drankje gaat er direct in.
-                { icon: <Plus size={13} strokeWidth={3} />, label: 'Toevoegen', onClick: () => (gang === 'drank' ? tik(r.id) : setMaatOpen(v => (v === r.id ? null : r.id))) },
+                { icon: <Plus size={13} strokeWidth={3} />, label: 'Toevoegen', onClick: () => { if (gang === 'drank') { if (!gekozen[r.id]) setErbijVoorId(r.id); tik(r.id) } else setMaatOpen(v => v === r.id ? null : r.id) } },
                 { icon: <Info size={13} strokeWidth={2.8} />, label: 'Info en aanpassen', onClick: () => setDetail(r.id) },
               ]
           }
@@ -291,7 +321,7 @@ export default function UitetenTab({ db, client = null, onLog, isMobile, default
             const vorige = leesVorige()[maatGerecht.id]
             const tip = vorige === d ? 'jouw vorige' : (vorige == null && d === 1 ? 'meestal' : null)
             return (
-              <button key={d} onClick={() => { tik(maatGerecht.id); zet(maatGerecht.id, { deel: d }); bewaarVorige(maatGerecht.id, d); setMaatOpen(null) }} style={{
+              <button key={d} onClick={() => { tik(maatGerecht.id); zet(maatGerecht.id, { deel: d }); bewaarVorige(maatGerecht.id, d); setMaatOpen(null); setErbijVoorId(maatGerecht.id) }} style={{
                 position: 'relative', minHeight: 88, padding: '0.7rem 0 0.6rem', borderRadius: 0, border: 'none', fontFamily: 'inherit', cursor: 'pointer',
                 display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
                 background: tip ? 'rgba(255,255,255,0.12)' : 'transparent', color: '#fff',
@@ -351,6 +381,37 @@ export default function UitetenTab({ db, client = null, onLog, isMobile, default
         }} />
     )
   }
+
+  const erbijRij = erbijItems.length > 0 && (
+    <div style={{
+      display: 'flex', alignItems: 'center', gap: 8,
+      padding: `0.4rem ${zij}`, borderBottom: '1px solid rgba(255,255,255,0.08)',
+      overflowX: 'auto', WebkitOverflowScrolling: 'touch', scrollbarWidth: 'none',
+    }}>
+      <span style={{ fontSize: '0.68rem', fontWeight: 900, color: 'rgba(255,255,255,0.4)', whiteSpace: 'nowrap', flexShrink: 0, textTransform: 'uppercase', letterSpacing: '0.07em' }}>Erbij?</span>
+      {erbijItems.map(r => (
+        <button key={r.id} onClick={() => tikStil(r.id)} style={{
+          display: 'inline-flex', alignItems: 'center', gap: 5, flexShrink: 0,
+          padding: '0.22rem 0.6rem 0.22rem 0.3rem',
+          borderRadius: 20, border: '1px solid rgba(255,255,255,0.14)',
+          background: 'rgba(255,255,255,0.05)', color: '#fff',
+          fontSize: '0.78rem', fontWeight: 800, fontFamily: 'inherit',
+          cursor: 'pointer', touchAction: 'manipulation', WebkitTapHighlightColor: 'transparent',
+        }}>
+          <img src={r.image_url || fotoVan(r.naam) || resolveFoodImage({ name: r.naam }, { size: 40 })} alt=""
+            style={{ width: 22, height: 22, borderRadius: 6, objectFit: 'cover', flexShrink: 0, background: '#1a1a1a' }} />
+          <span>{r.naam}</span>
+          <span style={{ fontWeight: 700, fontSize: '0.68rem', color: 'rgba(255,255,255,0.42)' }}>+{r.kcal}</span>
+        </button>
+      ))}
+      <button onClick={() => setErbijVoorId(null)} aria-label="Verberg suggesties" style={{
+        flexShrink: 0, marginLeft: 2, background: 'transparent', border: 'none',
+        cursor: 'pointer', color: 'rgba(255,255,255,0.28)', padding: 2, display: 'flex', alignItems: 'center',
+      }}>
+        <X size={13} strokeWidth={2.5} />
+      </button>
+    </div>
+  )
 
   // ── Stap 1: wat voor etentje? ──
   if (!soort && !zoekActief) {
@@ -462,8 +523,7 @@ export default function UitetenTab({ db, client = null, onLog, isMobile, default
       {totaalBalk}
       {gekozenLijst}
       {maatVenster}
-
-
+      {erbijRij}
 
       <div style={{ flex: 1, padding: `0 ${zij} 1rem` }}>
         {zoekActief && vanSoort.length === 0 && (
