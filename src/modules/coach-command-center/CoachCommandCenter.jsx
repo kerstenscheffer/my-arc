@@ -49,7 +49,7 @@ export default function CoachCommandCenter({ db, onNavigatePlan, onNavigateWorko
   // Pakket per klant (clients.pakket, 24 nov 2026): filter voor een data- + feedbackdag.
   // Apart geladen: ontbreekt de kolom nog, dan valt alleen dit filter weg en niet de hele lijst.
   const [pakketVan, setPakketVan] = useState(null) // Map client_id → 'app' | 'basis' | 'midden' | 'premium'
-  const [pakketFilter, setPakketFilter] = useState('midden') // standaard Coaching (Kersten, 24 nov)
+  const [pakketFilter, setPakketFilter] = useState('maandag') // standaard: Actief + Vinkjes + Maandag check-in (Kersten, 30 nov)
   // Maandag check-in: wie er los van staat (maandag_checkin = false) en wie niet betaalt.
   const [maandagUit, setMaandagUit] = useState(() => new Set())
   const [nietBetalend, setNietBetalend] = useState(() => new Set())
@@ -568,7 +568,7 @@ export default function CoachCommandCenter({ db, onNavigatePlan, onNavigateWorko
         {/* Maandag check-in: hoeveel klanten er deze maandag een video krijgen.
             Tik = alleen die klanten tonen (nog een tik = weer iedereen). */}
         {pakketVan && (
-          <button onClick={() => { const aan = pakketFilter !== 'maandag'; setPakketFilter(aan ? 'maandag' : 'midden'); if (aan) setStatusFilter('active') }}
+          <button onClick={() => { const aan = pakketFilter !== 'maandag'; setPakketFilter(aan ? 'maandag' : 'all'); if (aan) setStatusFilter('active') }}
             title="Klanten die maandag een check-in-video krijgen"
             style={{
               flexShrink: 0, height: 36, padding: '0 0.8rem', borderRadius: 10, cursor: 'pointer',
@@ -717,7 +717,7 @@ export default function CoachCommandCenter({ db, onNavigatePlan, onNavigateWorko
             </div>
           )}
 
-          {(statusFilter !== 'active' || urgencyFilter !== 'all' || challengeFilter !== 'all' || pakketFilter !== 'midden' || vinkFilter !== 'all' || searchQuery) && (
+          {(statusFilter !== 'active' || urgencyFilter !== 'all' || challengeFilter !== 'all' || pakketFilter !== 'maandag' || vinkFilter !== 'all' || searchQuery) && (
             <div style={{ padding: isMobile ? '0.375rem 1rem' : '0.375rem 2rem', fontSize: '0.6rem', color: 'rgba(255,255,255,0.3)', borderBottom: '1px solid rgba(255,255,255,0.03)' }}>
               {filteredClients.length} van {stats.total}{searchQuery && ` · "${searchQuery}"`}
             </div>
