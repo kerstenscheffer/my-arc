@@ -200,7 +200,7 @@ export default function FoodLogModal({
     if (!loggingService || !client?.id) return
 
     try {
-      const idToDelete = selectedItem?._editId || quickAddEditId
+      const idToDelete = selectedItem?._editId || quickAddEditId || logData._editId
       if (idToDelete) {
         await db.supabase
           .from('consumed_meals')
@@ -277,6 +277,9 @@ export default function FoodLogModal({
           })
         }
       }
+
+      // Voor uiteten: UitetenTab beheert eigen bevestiging en sluiting via onSluit.
+      if (logData.source === 'uiteten') return result
 
       setSuccessData({
         name: logData.name,
@@ -455,7 +458,7 @@ export default function FoodLogModal({
             ) : weergave === 'snel' ? (
               <QuickAddTab onLog={handleLog} isMobile={isMobile} db={db} initialValues={quickAddInitialValues} />
             ) : filter === 'uiteten' ? (
-              <UitetenTab db={db} client={client} onLog={handleLog} isMobile={isMobile} defaultMealMoment={defaultMealMoment} />
+              <UitetenTab db={db} client={client} onLog={handleLog} isMobile={isMobile} defaultMealMoment={defaultMealMoment} onSluit={onClose} />
             ) : coachModus && filter !== 'coach' && filter !== 'maaltijden' ? (
               <SearchTab
                 db={db} onSelect={handleSelectItem} isMobile={isMobile} client={null}

@@ -106,7 +106,7 @@ const vasteLijst = VAST.flatMap(([soort, rijen]) => rijen.map(([gang, naam, port
   return { id, soort, gang, naam, portie, kcal: Math.round(t.kcal), eiwit: Math.round(t.eiwit), koolh: Math.round(t.koolh), vet: Math.round(t.vet), keuze, positie: i, delen, zoek, groep, kort: !!kort }
 }))
 
-export default function UitetenTab({ db, client = null, onLog, isMobile, defaultMealMoment }) {
+export default function UitetenTab({ db, client = null, onLog, isMobile, defaultMealMoment, onSluit }) {
   const [soort, setSoort] = useState(null)
   const [gekozen, setGekozen] = useState({}) // id -> { aantal, deel }
   const [hulp, setHulp] = useState(false)
@@ -117,6 +117,9 @@ export default function UitetenTab({ db, client = null, onLog, isMobile, default
   const [bezig, setBezig] = useState(false)
   const [eigen, setEigen] = useState([])
   const [erbijVoorId, setErbijVoorId] = useState(null)
+  const [aanvulMealId, setAanvulMealId] = useState(null) // ID van het net gelogde etentje, om aan te vullen
+  const [aanvulRegels, setAanvulRegels] = useState([]) // regels van het originele log
+  const [gelogdMelding, setGelogdMelding] = useState(false)
 
   // Wat de coach zelf toevoegde, bovenop de vaste lijst.
   useEffect(() => {
@@ -201,18 +204,38 @@ export default function UitetenTab({ db, client = null, onLog, isMobile, default
     setBezig(true)
     try {
       const deelTekst = (d, k) => (k?.zelf ? ' (aangepast)' : d === 1 ? '' : d === 0.25 ? ' (paar happen)' : d === 0.5 ? ' (gedeeld)' : d < 1 ? ' (klein)' : d > 1.5 ? ' (enorm)' : ' (groot)')
-      await onLog({
+      const regelNaarIngredient = ({ r, k, kcal, eiwit, koolh, vet }) => ({
+        name: `${r.naam}${deelTekst(k.deel, k)}`, amount: k.aantal, unit: 'portie',
+        calories: Math.round(kcal), protein: Math.round(eiwit * 10) / 10, carbs: Math.round(koolh * 10) / 10, fat: Math.round(vet * 10) / 10,
+      })
+      // Bij aanvullen: merge eerdere ingrediënten en totalen met nieuwe keuze
+      const aanvulTotaal = aanvulRegels.reduce((t, x) => ({ kcal: t.kcal + x.kcal, eiwit: t.eiwit + x.eiwit, koolh: t.koolh + x.koolh, vet: t.vet + x.vet }), { kcal: 0, eiwit: 0, koolh: 0, vet: 0 })
+      const result = await onLog({
+        ...(aanvulMealId ? { _editId: aanvulMealId } : {}),
         name: soort === DRINKEN ? 'Drankjes' : soort ? `Uit eten: ${soort}` : 'Uit eten',
         type: 'custom', source: 'uiteten', per100g: false, amount: 1, per_unit: 'portion',
-        calories: Math.round(totaal.kcal), protein: Math.round(totaal.eiwit), carbs: Math.round(totaal.koolh), fat: Math.round(totaal.vet),
+        calories: Math.round(totaal.kcal + aanvulTotaal.kcal),
+        protein: Math.round(totaal.eiwit + aanvulTotaal.eiwit),
+        carbs: Math.round(totaal.koolh + aanvulTotaal.koolh),
+        fat: Math.round(totaal.vet + aanvulTotaal.vet),
         meal_type: defaultMealMoment || 'dinner',
         notes: 'Geschat uit de lijst Uiteten',
-        ingredients: regels.map(({ r, k, kcal, eiwit, koolh, vet }) => ({
-          name: `${r.naam}${deelTekst(k.deel, k)}`, amount: k.aantal, unit: 'portie',
-          calories: Math.round(kcal), protein: Math.round(eiwit * 10) / 10, carbs: Math.round(koolh * 10) / 10, fat: Math.round(vet * 10) / 10,
-        })),
+        ingredients: [...aanvulRegels.map(regelNaarIngredient), ...regels.map(regelNaarIngredient)],
       })
-      setGekozen({})
+      if (aanvulMealId) {
+        // Aanvulling klaar: sluiten
+        setAanvulMealId(null)
+        setAanvulRegels([])
+        setGekozen({})
+        onSluit?.()
+      } else {
+        // Eerste log: wacht op aanvullen of Klaar
+        setAanvulMealId(result?.id || null)
+        setAanvulRegels(regels)
+        setGekozen({})
+        setGelogdMelding(true)
+        setTimeout(() => setGelogdMelding(false), 10000)
+      }
     } finally { setBezig(false) }
   }
 
@@ -254,6 +277,27 @@ export default function UitetenTab({ db, client = null, onLog, isMobile, default
       </div>
     )
   }
+  // "Gelogd! Nog iets erbij?" — verschijnt 10s na Log alles als resultaat bekend is.
+  const gelogdBanner = gelogdMelding && (
+    <div style={{
+      position: 'sticky', top: 0, zIndex: 6, display: 'flex', alignItems: 'center', gap: 10,
+      padding: `0.6rem ${zij}`, background: GROEN,
+    }}>
+      <Check size={18} strokeWidth={3} color="#fff" style={{ flexShrink: 0 }} />
+      <span style={{ flex: 1, fontSize: '0.9rem', fontWeight: 900, color: '#fff' }}>Gelogd! Nog iets erbij?</span>
+      <button onClick={() => { setGelogdMelding(false) }} style={{
+        minHeight: 36, padding: '0 0.75rem', borderRadius: 10, background: 'rgba(255,255,255,0.22)', border: 'none',
+        color: '#fff', fontSize: '0.82rem', fontWeight: 900, fontFamily: 'inherit', cursor: 'pointer', flexShrink: 0,
+        touchAction: 'manipulation', WebkitTapHighlightColor: 'transparent',
+      }}>+ Erbij</button>
+      <button onClick={() => { onSluit?.() }} style={{
+        minHeight: 36, padding: '0 0.75rem', borderRadius: 10, background: '#fff', border: 'none',
+        color: '#0a0a0a', fontSize: '0.82rem', fontWeight: 900, fontFamily: 'inherit', cursor: 'pointer', flexShrink: 0,
+        touchAction: 'manipulation', WebkitTapHighlightColor: 'transparent',
+      }}>Klaar</button>
+    </div>
+  )
+
   // Je hele etentje in één blik; staat op elk scherm van de tab zodra je iets koos.
   const totaalBalk = regels.length > 0 && (
         <div style={{
@@ -290,7 +334,7 @@ export default function UitetenTab({ db, client = null, onLog, isMobile, default
           <button onClick={log} disabled={bezig} style={{
             minHeight: 44, padding: '0 1.1rem', borderRadius: 12, background: '#fff', border: '1px solid #fff', color: '#0a0a0a',
             fontSize: '0.9rem', fontWeight: 900, fontFamily: 'inherit', cursor: bezig ? 'wait' : 'pointer', opacity: bezig ? 0.6 : 1, flexShrink: 0,
-          }}>{bezig ? 'Bezig…' : 'Log alles'}</button>
+          }}>{bezig ? 'Bezig…' : aanvulMealId ? 'Voeg toe' : 'Log alles'}</button>
         </div>
   )
 
@@ -474,6 +518,7 @@ export default function UitetenTab({ db, client = null, onLog, isMobile, default
   if (!soort && !zoekActief) {
     return (
       <div>
+      {gelogdBanner}
       {zoekBalk}
       {totaalBalk}
       {gekozenLijst}
@@ -528,6 +573,7 @@ export default function UitetenTab({ db, client = null, onLog, isMobile, default
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', minHeight: '100%' }}>
+      {gelogdBanner}
       {zoekBalk}
       <div style={{ padding: `0 ${zij} 0`, display: 'flex', alignItems: 'center', gap: 8 }}>
         <button onClick={() => { setSoort(null); setZoek('') }} aria-label="Ander etentje" style={{ ...kleinKnop, border: 'none', width: 32, height: 36, marginLeft: -8 }}>
