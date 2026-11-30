@@ -29,11 +29,25 @@ const kort = (d) => {
   } catch { return d }
 }
 
+// Tijd op de x-as (30 nov 2026, Kersten): een dag is overal even breed. Eerst
+// kreeg elk punt een eigen vak, dus dagelijkse wegingen naast wekelijkse
+// planpunten: de lijn leek plat en dook dan ineens.
+const tijdVan = (d) => new Date(`${String(d).slice(0, 10)}T00:00:00`).getTime()
+
+// De stippellijn is Kerstens tempo, maar bewust iets voorzichtiger getekend
+// (90%): liever meevallen dan tegenvallen. Alleen de getekende lijn; band en
+// oordeel rekenen met het echte tempo.
+const VOORZICHTIG = 0.9
+const voorbeeld = (l, start) => Math.round((start + (l.doel - start) * VOORZICHTIG) * 10) / 10
+
+// Hoe ver het plan vooruit loopt na de laatste weging.
+const VOORUIT_DAGEN = 28
+
 // Eigen tooltip. De standaard van recharts kleurt elke regel naar de kleur van
 // zijn lijn — en die zijn hier grijs tot bijna zwart, dus onleesbaar op een
 // donkere achtergrond. Hij toonde bovendien de x-waarde van de puntjes als
 // extra regel ("Weging: 5 mei kg").
-function Kaartje({ active, payload, label }) {
+function Kaartje({ active, payload }) {
   if (!active || !payload?.length) return null
   const van = (sleutel) => payload.find(p => p.dataKey === sleutel)?.value
   const trend = van('trend')
@@ -67,11 +81,11 @@ function Kaartje({ active, payload, label }) {
       boxShadow: '0 10px 30px rgba(0,0,0,0.7)',
     }}>
       <div style={{ fontSize: '0.7rem', fontWeight: 900, color: '#fff', marginBottom: 2 }}>
-        {dag ? `${dag} ` : ''}{label}
+        {dag ? `${dag} ` : ''}{payload[0]?.payload?.label}
       </div>
       {regel('7-daags gemiddelde', trend != null ? `${trend} kg` : null, true)}
       {regel('Weging', meting != null ? `${meting} kg` : null)}
-      {regel('Streeftempo', doel != null ? `${doel} kg` : null)}
+      {regel('Voorbeeldlijn', doel != null ? `${doel} kg` : null)}
       {regel('Band', Array.isArray(band) && band[0] !== band[1] ? `${band[0]} – ${band[1]} kg` : null)}
       {(payload[0]?.payload?.notities || []).map((n, i) => (
         <div key={`n${i}`} style={{ fontSize: '0.7rem', fontWeight: 900, color: n.kleur, marginTop: 3 }}>{n.tekst}</div>
@@ -252,7 +266,7 @@ export default function GewichtBandGrafiek({
         if (!l) return { datum: r.datum, label: kort(r.datum), meting: r.meting, trend: r.trend }
         return {
           datum: r.datum, label: kort(r.datum), meting: r.meting, trend: r.trend,
-          doel: Math.round(l.doel * 10) / 10,
+          doel: voorbeeld(l, Number(f.start_gewicht)),
           band: [Math.round(Math.min(l.traag, l.snel) * 10) / 10, Math.round(Math.max(l.traag, l.snel) * 10) / 10],
           ernst: ernstVan(r.trend, l),
         }
@@ -310,7 +324,7 @@ export default function GewichtBandGrafiek({
         if (!l) continue
         vooruit.push({
           datum: iso, label: kort(iso),
-          doel: Math.round(l.doel * 10) / 10,
+          doel: voorbeeld(l, uitFase.startGewicht),
           band: [Math.round(Math.min(l.traag, l.snel) * 10) / 10, Math.round(Math.max(l.traag, l.snel) * 10) / 10],
         })
       }
@@ -354,7 +368,7 @@ export default function GewichtBandGrafiek({
         label: kort(r.datum),
         meting: r.meting,
         trend: r.trend,
-        doel: Math.round(l.doel * 10) / 10,
+        doel: voorbeeld(l, startGewicht),
         band: [Math.round(laag * 10) / 10, Math.round(hoog * 10) / 10],
         ernst: ernstVan(r.trend, l),
       }
@@ -363,16 +377,18 @@ export default function GewichtBandGrafiek({
     // Het plan vooruit (18 nov 2026, Kersten): ook mét wegingen hoort het
     // streeftempo en de band door te lopen naar waar het heen moet. Met twee
     // wegingen in een nieuwe fase stond er anders alleen een kort streepje.
-    // Per week een punt, tot het einde van de fase; zonder einddatum tot
-    // twaalf weken na de start. Alleen streeftempo en band, geen trend.
+    // Per week een punt, vier weken na de laatste weging (eerder twaalf weken
+    // na de start: dat drukte de wegingen in een hoekje), nooit voorbij het
+    // einde van de fase. Alleen voorbeeldlijn en band, geen trend.
     if (uitFase && reeks.length) {
       const start = new Date(`${String(startDatum).slice(0, 10)}T00:00:00`)
       const eindIso = actief?.eindigt ? String(actief.eindigt).slice(0, 10) : null
       const twaalf = new Date(start); twaalf.setDate(twaalf.getDate() + 12 * 7)
       const plafond = new Date(start); plafond.setDate(plafond.getDate() + 26 * 7)
       const eind = eindIso ? new Date(`${eindIso}T00:00:00`) : twaalf
-      const horizon = eind < plafond ? eind : plafond
       const d = new Date(`${reeks[reeks.length - 1].datum}T00:00:00`)
+      const kortVooruit = new Date(d); kortVooruit.setDate(kortVooruit.getDate() + VOORUIT_DAGEN)
+      const horizon = [eind, plafond, kortVooruit].reduce((a, b) => (b < a ? b : a))
       for (;;) {
         d.setDate(d.getDate() + 7)
         if (d > horizon) break
@@ -381,7 +397,7 @@ export default function GewichtBandGrafiek({
         if (!l) break
         punten.push({
           datum: iso, label: kort(iso), vooruit: true,
-          doel: Math.round(l.doel * 10) / 10,
+          doel: voorbeeld(l, startGewicht),
           band: [Math.round(Math.min(l.traag, l.snel) * 10) / 10, Math.round(Math.max(l.traag, l.snel) * 10) / 10],
         })
       }
@@ -417,11 +433,13 @@ export default function GewichtBandGrafiek({
     .filter(m => eersteIso && (m.tot || m.datum) >= eersteIso && m.datum <= laatsteIso)
     .map(m => ({ ...m, x1: labelOp(m.datum < eersteIso ? eersteIso : m.datum), x2: m.tot ? (labelOp(m.tot) || kalePunten[kalePunten.length - 1].label) : null }))
     .filter(m => m.x1)
-  const punten = marks.length ? kalePunten.map(p => {
+  const punten = kalePunten.map(p => {
     const d = isoVan(p)
     const hier = marks.filter(m => (m.x2 ? d >= m.datum && d <= m.tot : m.x1 === p.label))
-    return hier.length ? { ...p, notities: hier.map(m => ({ tekst: m.tekst, kleur: m.kleur })) } : p
-  }) : kalePunten
+    return hier.length ? { ...p, t: tijdVan(d), notities: hier.map(m => ({ tekst: m.tekst, kleur: m.kleur })) } : { ...p, t: tijdVan(d) }
+  })
+  // Op de tijd-as staat een markering op zijn eigen dag (geklemd binnen beeld).
+  const klem = (iso) => tijdVan(iso < eersteIso ? eersteIso : iso > laatsteIso ? laatsteIso : iso)
   // Eén gradient-id per weergave: twee grafieken op één pagina zouden anders
   // elkaars verloop gebruiken.
   const kleurId = `${client?.id || 'x'}-${gekozen || 'nu'}`
@@ -576,7 +594,8 @@ export default function GewichtBandGrafiek({
           ) : (
             <>Het grijze vlak is het tempo dat we willen zien: tussen {config.traagKg.toFixed(2)} en {config.snelKg.toFixed(2)} kg
             per week{config.kwetsbaar ? ' (afgetopt, want lean of ouder)' : ''}. De stippellijn is het afgesproken
-            tempo van {config.tempoKg.toFixed(2)} kg per week{actief?.doel ? ` uit de ${actief.doel}-fase` : ''}. De dikke
+            tempo van {config.tempoKg.toFixed(2)} kg per week{actief?.doel ? ` uit de ${actief.doel}-fase` : ''}, bewust iets
+            voorzichtiger getekend (90%): liever meevallen dan tegenvallen. De dikke
             lijn is het 7-daags gemiddelde — daar gaat het oordeel over. De puntjes zijn losse wegingen; daar
             beoordelen we nooit op.</>
           )}
@@ -608,10 +627,11 @@ export default function GewichtBandGrafiek({
               <linearGradient id={`trend-${kleurId}`} x1="0" y1="0" x2="1" y2="0">
                 {/* Alleen de gemeten punten: het verloop loopt over de trendlijn,
                     en die stopt bij de laatste weging (niet bij het plan vooruit). */}
-                {punten.filter(p => !p.vooruit).map((p, i, gemeten) => (
+                {punten.filter(p => !p.vooruit && Number.isFinite(p.trend)).map((p, i, gemeten) => (
                   <stop
                     key={p.datum}
-                    offset={gemeten.length > 1 ? `${(i / (gemeten.length - 1)) * 100}%` : '0%'}
+                    offset={gemeten.length > 1 && gemeten[gemeten.length - 1].t > gemeten[0].t
+                      ? `${((p.t - gemeten[0].t) / (gemeten[gemeten.length - 1].t - gemeten[0].t)) * 100}%` : '0%'}
                     stopColor={kleurVoorErnst(p.ernst)}
                   />
                 ))}
@@ -619,7 +639,9 @@ export default function GewichtBandGrafiek({
             </defs>
             <CartesianGrid stroke="rgba(255,255,255,0.05)" vertical={false} />
             <XAxis
-              dataKey="label" tick={{ fontSize: 10, fill: '#fff', fontWeight: 800 }}
+              dataKey="t" type="number" scale="time" domain={['dataMin', 'dataMax']}
+              tickFormatter={(t) => new Date(t).toLocaleDateString('nl-NL', { day: 'numeric', month: 'short' })}
+              tick={{ fontSize: 10, fill: '#fff', fontWeight: 800 }}
               axisLine={false} tickLine={false} minTickGap={28}
             />
             <YAxis
@@ -645,16 +667,16 @@ export default function GewichtBandGrafiek({
             />
             {/* Markeringen: ziek, vakantie, macro's aangepast. */}
             {marks.map((m, i) => (m.x2 && m.x2 !== m.x1 ? (
-              <ReferenceArea key={`m${i}`} x1={m.x1} x2={m.x2} fill={m.kleur} fillOpacity={0.1} stroke="none"
+              <ReferenceArea key={`m${i}`} x1={klem(m.datum)} x2={klem(m.tot)} fill={m.kleur} fillOpacity={0.1} stroke="none"
                 label={{ value: m.kort, position: 'insideTop', fill: m.kleur, fontSize: 9, fontWeight: 900 }} />
             ) : (
-              <ReferenceLine key={`m${i}`} x={m.x1} stroke={m.kleur} strokeOpacity={0.55} strokeDasharray="2 3"
+              <ReferenceLine key={`m${i}`} x={klem(m.datum)} stroke={m.kleur} strokeOpacity={0.55} strokeDasharray="2 3"
                 label={{ value: m.kort, position: 'insideTopLeft', fill: m.kleur, fontSize: 9, fontWeight: 900 }} />
             )))}
             {/* Waar een nieuwe fase begint. */}
             {(model.grenzen || []).map(g => (
               <ReferenceLine
-                key={g.datum} x={g.label} stroke="rgba(255,255,255,0.22)" strokeDasharray="3 3"
+                key={g.datum} x={tijdVan(g.datum)} stroke="rgba(255,255,255,0.22)" strokeDasharray="3 3"
                 label={{ value: g.doel, position: 'top', fill: 'rgba(255,255,255,0.4)', fontSize: 9, fontWeight: 800 }}
               />
             ))}
