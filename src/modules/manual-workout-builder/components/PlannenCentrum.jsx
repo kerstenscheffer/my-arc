@@ -201,6 +201,8 @@ export default function PlannenCentrum({ db, isMobile = false, client = null, on
   }
   const kiesTemplate = async (p) => {
     if (bezig || !doel) return
+    const huidig = klanten.find(k => k.id === doel.id)?.assigned_schema_id
+    if (huidig && !window.confirm(`${p.name} actief zetten bij ${naam(doel)}? Dat vervangt het plan waar de klant nu op traint. Alleen klaarzetten: gebruik Toewijzen → Erbij.`)) return
     setBezig(p.id)
     try {
       const r = await db.assignTemplateToClient(p.id, doel.id, true)
@@ -467,8 +469,10 @@ export default function PlannenCentrum({ db, isMobile = false, client = null, on
                                       {klaarMet
                                         ? <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: '0.72rem', fontWeight: 900, color: GROEN }}><Check size={13} strokeWidth={3} /> {klaarMet === 'actief' ? 'Actief gezet' : 'Erbij gezet'}</span>
                                         : <>
-                                          <button onClick={() => wijsToe(p, x.k, false)} disabled={!!bezig} title="Kopie in de plannen van de klant; zijn actieve plan blijft" style={{ ...kaal, minHeight: 30, padding: '0 0.55rem', fontSize: '0.7rem', opacity: bezig ? 0.5 : 1 }}>Erbij</button>
-                                          <button onClick={() => wijsToe(p, x.k, true)} disabled={!!bezig} title="Kopie maken en meteen actief zetten" style={{ ...wit, minHeight: 30, padding: '0 0.55rem', fontSize: '0.7rem', opacity: bezig ? 0.5 : 1 }}>{bezig === sleutel ? '…' : 'Actief'}</button>
+                                          {/* Erbij is de gewone keuze (wit); actief zetten vraagt eerst of je het zeker weet
+                                              (30 nov 2026: bij Martijn werd een tweede plan per ongeluk zijn actieve plan). */}
+                                          <button onClick={() => { if (!x.actief || window.confirm(`${p.name} meteen actief zetten bij ${naam(x.k)}? Dan vervangt het "${x.actief.name}" en krijgt de klant een melding.`)) wijsToe(p, x.k, true) }} disabled={!!bezig} title="Kopie maken en meteen actief zetten" style={{ ...kaal, minHeight: 30, padding: '0 0.55rem', fontSize: '0.7rem', opacity: bezig ? 0.5 : 1 }}>Actief</button>
+                                          <button onClick={() => wijsToe(p, x.k, false)} disabled={!!bezig} title="Kopie in de plannen van de klant; zijn actieve plan blijft" style={{ ...wit, minHeight: 30, padding: '0 0.55rem', fontSize: '0.7rem', opacity: bezig ? 0.5 : 1 }}>{bezig === sleutel ? '…' : 'Erbij'}</button>
                                         </>}
                                     </div>
                                   )
