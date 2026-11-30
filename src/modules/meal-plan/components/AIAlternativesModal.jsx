@@ -1043,6 +1043,13 @@ export default function AIAlternativesModal({
     }, 350)
     return () => { weg = true; clearTimeout(t) }
   }, [searchTerm, embedded, db, client?.id])
+  // Zoeklog telt de losse producten mee (30 nov 2026): het log zei "0
+  // resultaten" terwijl de klant wel producten zag (Martijn: stamppot, zuurkool).
+  useEffect(() => {
+    const q = searchTerm.trim()
+    if (embedded || q.length < 3 || producten.q !== q || !producten.rijen.length || filteredMealsRef.current.length >= 5) return
+    zoekLog.noteer(q, [...filteredMealsRef.current, ...producten.rijen])
+  }, [producten]) // eslint-disable-line react-hooks/exhaustive-deps
   // Portie zo dat de calorieën ongeveer gelijk zijn aan de maaltijd die je
   // wisselt, binnen een half tot tweeënhalf keer de gewone portie (anders
   // krijg je 1,7 liter cappuccino tegenover een warme maaltijd).
@@ -1057,7 +1064,10 @@ export default function AIAlternativesModal({
     const r1 = (x) => Math.round((Number(x) || 0) * f * 10) / 10
     return { gram, calories: Math.round(per100 * f), protein: r1(pr.protein_per_100g), carbs: r1(pr.carbs_per_100g), fat: r1(pr.fat_per_100g) }
   }
-  const kiesProduct = (pr) => {
+  const kiesProduct = (pr, i = 0) => {
+    // Eerst loggen met de echte plek (na de gerechten); kies() daarna vindt
+    // geen open poging meer en logt niet dubbel op plek 0.
+    if (searchTerm.trim().length >= 2) zoekLog.gekozen({ name: pr.name, id: pr.id, source: 'product' }, filteredMealsRef.current.length + i)
     const po = productPortie(pr)
     kiesUitLog({
       name: pr.name, calories: po.calories, protein: po.protein, carbs: po.carbs, fat: po.fat,
@@ -1081,7 +1091,7 @@ export default function AIAlternativesModal({
       {producten.rijen.map((pr, i) => {
         const po = productPortie(pr)
         return (
-          <button key={pr.id} onClick={() => kiesProduct(pr)} style={{
+          <button key={pr.id} onClick={() => kiesProduct(pr, i)} style={{
             width: '100%', display: 'flex', alignItems: 'center', gap: 10, padding: '0.5rem 0.25rem', background: 'transparent',
             border: 'none', borderTop: i ? '1px solid rgba(255,255,255,0.08)' : 'none', color: '#fff', fontFamily: 'inherit', textAlign: 'left',
             cursor: 'pointer', touchAction: 'manipulation', WebkitTapHighlightColor: 'transparent',
