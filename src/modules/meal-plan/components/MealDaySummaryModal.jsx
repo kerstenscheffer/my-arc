@@ -29,6 +29,7 @@ import { kcalKleur } from '../utils/kcalKleur'
 import { BRONNEN, bronVan } from '../utils/logBron'
 import { schrijfIngredientenUit, eenheidKort } from '../utils/ingredientenUitschrijven'
 import useZwevendVenster from '../../../components/useZwevendVenster'
+import { useMacroHistorie } from '../utils/macroHistorie'
 
 const LIJN = 'rgba(255,255,255,0.08)'
 const GROEN = '#10b981'
@@ -138,6 +139,12 @@ export default function MealDaySummaryModal({
 }) {
   const isMobile = propMobile ?? (typeof window !== 'undefined' && window.innerWidth <= 768)
   const venster = useZwevendVenster({ isMobile, standaard: { w: 540, h: 820 } })
+  // Doel per datum: een eerdere dag telt tegen de macro's van toen (macroHistorie.js).
+  const doelOp = useMacroHistorie(db, clientId)
+  const doelVan = (k) => {
+    const d = doelOp(k, targets)
+    return { kcal: Number(d.calories) || 0, eiwit: Number(d.protein) || 0, koolh: Number(d.carbs) || 0, vet: Number(d.fat) || 0 }
+  }
 
   // De dag waarmee het venster opent: de dag die op de maaltijdpagina openstaat.
   const startDatum = useMemo(() => {
@@ -359,7 +366,9 @@ export default function MealDaySummaryModal({
       const k = sleutel(plusDagen(ma, i))
       const lijst = perDag[k] || []
       const wt = water[k] || null
+      const dd = doelOp(k, targets)
       dagen[k] = {
+        doelKcal: Number(dd.calories) || 0, doelEiwit: Number(dd.protein) || 0,
         kcal: tel(lijst, 'calories'), eiwit: tel(lijst, 'protein'), koolh: tel(lijst, 'carbs'), vet: tel(lijst, 'fat'), gelogd: lijst.length > 0,
         planKcal: tel(gepland[k], 'calories'), planEiwit: tel(gepland[k], 'protein'), planKoolh: tel(gepland[k], 'carbs'), planVet: tel(gepland[k], 'fat'),
         waterMl: wt?.ml || 0, waterDoel: (wt?.doel || 0) > 0 ? wt.doel : Math.round((Number(waterDoelL) || 3) * 1000),
@@ -378,7 +387,7 @@ export default function MealDaySummaryModal({
       }
     }
     meldWeek({ dagen, doel: { kcal: doelKcalMeld, eiwit: doelEiwitMeld } })
-  }, [meldWeek, perDag, gepland, water, weekSleutel, doelKcalMeld, doelEiwitMeld, waterDoelL])
+  }, [meldWeek, perDag, gepland, water, weekSleutel, doelKcalMeld, doelEiwitMeld, waterDoelL, doelOp]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!isOpen || !db?.supabase || !clientId) return
     let weg = false
@@ -397,7 +406,6 @@ export default function MealDaySummaryModal({
 
   if (!isOpen) return null
 
-  const doel = { kcal: Number(targets.calories) || 0, eiwit: Number(targets.protein) || 0, koolh: Number(targets.carbs) || 0, vet: Number(targets.fat) || 0 }
   const totaal = (lijst) => (lijst || []).reduce((t, m) => ({
     kcal: t.kcal + (Number(m.calories) || 0),
     eiwit: t.eiwit + (parseFloat(m.protein) || 0),
@@ -407,6 +415,7 @@ export default function MealDaySummaryModal({
 
   const vandaagSleutel = sleutel(new Date())
   const gekozenSleutel = sleutel(gekozen)
+  const doel = doelVan(gekozenSleutel)
   const maaltijden = perDag?.[gekozenSleutel] || []
   const suppDag = supps[gekozenSleutel] || []
   const dag = totaal(maaltijden)
@@ -422,15 +431,20 @@ export default function MealDaySummaryModal({
   const week = Array.from({ length: 7 }, (_, i) => {
     const d = plusDagen(maandag, i); const k = sleutel(d)
     const plan = k > sleutel(new Date()) && gepland[k] ? totaal(gepland[k]).kcal : 0
-    return { d, k, kcal: totaal(perDag?.[k]).kcal, eiwit: totaal(perDag?.[k]).eiwit, gelogd: !!perDag?.[k]?.length, plan }
+    return { d, k, kcal: totaal(perDag?.[k]).kcal, eiwit: totaal(perDag?.[k]).eiwit, gelogd: !!perDag?.[k]?.length, plan, doel: doelVan(k) }
   })
   const gelogdeDagen = week.filter(w => w.gelogd)
   const weekGem = gelogdeDagen.length ? {
     kcal: gelogdeDagen.reduce((t, w) => t + w.kcal, 0) / gelogdeDagen.length,
     eiwit: gelogdeDagen.reduce((t, w) => t + w.eiwit, 0) / gelogdeDagen.length,
   } : null
-  const opDoel = doel.kcal ? gelogdeDagen.filter(w => Math.abs(w.kcal - doel.kcal) <= 100).length : 0
-  const staafMax = Math.max(doel.kcal * 1.25, ...week.map(w => Math.max(w.kcal, w.plan)), 1)
+  // Elke dag tegen zijn eigen doel; het weekdoel is het gemiddelde van die dagen.
+  const gem = (lijst) => (lijst.length ? lijst.reduce((t, x) => t + x, 0) / lijst.length : 0)
+  const weekDoel = gelogdeDagen.length
+    ? { kcal: Math.round(gem(gelogdeDagen.map(w => w.doel.kcal))), eiwit: Math.round(gem(gelogdeDagen.map(w => w.doel.eiwit))) }
+    : doel
+  const opDoel = gelogdeDagen.filter(w => w.doel.kcal && Math.abs(w.kcal - w.doel.kcal) <= 100).length
+  const staafMax = Math.max(...week.map(w => w.doel.kcal * 1.25), ...week.map(w => Math.max(w.kcal, w.plan)), 1)
 
   // Reeks: dagen op rij met logs, tot en met vandaag (of gisteren als je
   // vandaag nog niets logde).
@@ -475,26 +489,26 @@ export default function MealDaySummaryModal({
   const stats = [
     {
       id: 'kcal', label: 'gem. kcal', kort: 'kcal gem', waarde: weekGem ? fmt(weekGem.kcal) : '–',
-      kleur: weekGem && doel.kcal ? kcalKleur(weekGem.kcal, doel.kcal, '#fff') : '#fff',
-      uitleg: !doel.kcal ? 'Geen kcal-doel ingesteld.' : !weekGem ? `Doel ${fmt(doel.kcal)} kcal per dag. Deze week nog niets gelogd.`
-        : `Doel ${fmt(doel.kcal)} kcal per dag, werkelijk gemiddeld ${fmt(weekGem.kcal)} over ${gelogdeDagen.length} gelogde ${gelogdeDagen.length === 1 ? 'dag' : 'dagen'}: ${weekGem.kcal >= doel.kcal ? `${fmt(weekGem.kcal - doel.kcal)} erboven` : `${fmt(doel.kcal - weekGem.kcal)} eronder`}.`,
+      kleur: weekGem && weekDoel.kcal ? kcalKleur(weekGem.kcal, weekDoel.kcal, '#fff') : '#fff',
+      uitleg: !weekDoel.kcal ? 'Geen kcal-doel ingesteld.' : !weekGem ? `Doel ${fmt(weekDoel.kcal)} kcal per dag. Deze week nog niets gelogd.`
+        : `Doel ${fmt(weekDoel.kcal)} kcal per dag, werkelijk gemiddeld ${fmt(weekGem.kcal)} over ${gelogdeDagen.length} gelogde ${gelogdeDagen.length === 1 ? 'dag' : 'dagen'}: ${weekGem.kcal >= weekDoel.kcal ? `${fmt(weekGem.kcal - weekDoel.kcal)} erboven` : `${fmt(weekDoel.kcal - weekGem.kcal)} eronder`}.`,
     },
     {
       id: 'eiwit', label: 'gem. eiwit', kort: 'eiwit gem', waarde: weekGem ? `${fmt(weekGem.eiwit)}g` : '–',
       // 60% van het doel of minder is rood, het doel halen is groen.
-      kleur: weekGem && doel.eiwit ? schaal((weekGem.eiwit / doel.eiwit - 0.6) / 0.4) : '#fff',
-      uitleg: !doel.eiwit ? 'Geen eiwitdoel ingesteld.' : !weekGem ? `Doel ${fmt(doel.eiwit)} g per dag. Deze week nog niets gelogd.`
-        : `Doel ${fmt(doel.eiwit)} g per dag, werkelijk gemiddeld ${fmt(weekGem.eiwit)} g (${Math.round((weekGem.eiwit / doel.eiwit) * 100)}% van het doel).`,
+      kleur: weekGem && weekDoel.eiwit ? schaal((weekGem.eiwit / weekDoel.eiwit - 0.6) / 0.4) : '#fff',
+      uitleg: !weekDoel.eiwit ? 'Geen eiwitdoel ingesteld.' : !weekGem ? `Doel ${fmt(weekDoel.eiwit)} g per dag. Deze week nog niets gelogd.`
+        : `Doel ${fmt(weekDoel.eiwit)} g per dag, werkelijk gemiddeld ${fmt(weekGem.eiwit)} g (${Math.round((weekGem.eiwit / weekDoel.eiwit) * 100)}% van het doel).`,
     },
     {
       id: 'dagen', label: 'dagen gelogd', kort: 'gelogd', waarde: `${gelogdeDagen.length}/7`,
       kleur: geweest ? schaal(gelogdeDagen.length / geweest) : '#fff',
       uitleg: geweest ? `Doel: elke dag loggen. ${gelogdeDagen.length} van de ${geweest} ${geweest === 1 ? 'dag' : 'dagen'} die al geweest zijn.` : 'Deze week moet nog beginnen.',
     },
-    ...(doel.kcal > 0 ? [{
+    ...(doel.kcal > 0 || weekDoel.kcal > 0 ? [{
       id: 'opdoel', label: 'op doel', kort: 'op doel', waarde: `${opDoel}/${gelogdeDagen.length || 0}`,
       kleur: gelogdeDagen.length ? schaal(opDoel / gelogdeDagen.length) : '#fff',
-      uitleg: `Op doel = binnen 100 kcal van ${fmt(doel.kcal)}. ${opDoel} van de ${gelogdeDagen.length} gelogde ${gelogdeDagen.length === 1 ? 'dag' : 'dagen'}.`,
+      uitleg: `Op doel = binnen 100 kcal van het doel van die dag${weekDoel.kcal ? ` (gem. ${fmt(weekDoel.kcal)})` : ''}. ${opDoel} van de ${gelogdeDagen.length} gelogde ${gelogdeDagen.length === 1 ? 'dag' : 'dagen'}.`,
     }] : []),
   ]
   const statOpen = stats.find(x => x.id === statInfo) || null
@@ -932,14 +946,14 @@ export default function MealDaySummaryModal({
                         <span style={{
                           position: 'absolute', left: 0, right: ingebed ? 5 : 0, bottom: 0, height: ingebed ? `${Math.max(34, Math.min(100, (kcal / staafMax) * 100))}%` : `max(${w.gelogd ? 30 : 18}px, ${Math.min(100, (kcal / staafMax) * 100)}%)`,
                           boxSizing: 'border-box', border: !ingebed && aan ? '2px solid #fff' : 'none',
-                          overflow: 'hidden', borderRadius: ingebed ? '6px 0 0 0' : 7, background: ingebed ? 'rgba(255,255,255,0.1)' : w.gelogd ? kcalKleur(w.kcal, doel.kcal) : 'rgba(255,255,255,0.14)', transition: 'height 0.3s ease',
+                          overflow: 'hidden', borderRadius: ingebed ? '6px 0 0 0' : 7, background: ingebed ? 'rgba(255,255,255,0.1)' : w.gelogd ? kcalKleur(w.kcal, w.doel.kcal) : 'rgba(255,255,255,0.14)', transition: 'height 0.3s ease',
                         }}>
                           {ingebed && foto && <span style={{ position: 'absolute', inset: 0, backgroundImage: `url(${foto})`, backgroundSize: 'cover', backgroundPosition: 'center', opacity: w.gelogd ? 0.4 : 0.2 }} />}
                           {ingebed && <span style={{ position: 'absolute', inset: 0, background: 'linear-gradient(180deg, rgba(0,0,0,0.15) 0%, rgba(0,0,0,0.55) 100%)' }} />}
                           {/* Kleur van de kcal tegen het doel: dunne lijn bovenop de staaf. */}
-                          {ingebed && w.gelogd && <span style={{ position: 'absolute', left: 0, right: 0, top: 0, height: 2, background: kcalKleur(w.kcal, doel.kcal, '#fff') }} />}
+                          {ingebed && w.gelogd && <span style={{ position: 'absolute', left: 0, right: 0, top: 0, height: 2, background: kcalKleur(w.kcal, w.doel.kcal, '#fff') }} />}
                           <span style={{ position: 'absolute', left: 1, right: 1, bottom: ingebed ? 4 : (aan ? 2 : 4), textAlign: 'center', lineHeight: 1.1, textShadow: ingebed ? '0 1px 6px rgba(0,0,0,0.9)' : '0 1px 3px rgba(0,0,0,0.45)', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap', overflow: 'hidden' }}>
-                            <span style={{ display: 'block', fontSize: ingebed ? '0.78rem' : '0.72rem', fontWeight: 900, letterSpacing: ingebed ? '-0.02em' : '-0.04em', color: !ingebed ? (w.gelogd ? '#fff' : 'rgba(255,255,255,0.6)') : w.gelogd ? kcalKleur(w.kcal, doel.kcal, '#fff') : 'rgba(255,255,255,0.6)' }}>{fmt(kcal)}</span>
+                            <span style={{ display: 'block', fontSize: ingebed ? '0.78rem' : '0.72rem', fontWeight: 900, letterSpacing: ingebed ? '-0.02em' : '-0.04em', color: !ingebed ? (w.gelogd ? '#fff' : 'rgba(255,255,255,0.6)') : w.gelogd ? kcalKleur(w.kcal, w.doel.kcal, '#fff') : 'rgba(255,255,255,0.6)' }}>{fmt(kcal)}</span>
                             {w.gelogd && <span style={{ display: 'block', fontSize: ingebed ? '0.6rem' : '0.56rem', fontWeight: 900, color: '#fff' }}>E {fmt(w.eiwit)}g</span>}
                           </span>
                         </span>
@@ -996,7 +1010,7 @@ export default function MealDaySummaryModal({
                       cursor: 'pointer', touchAction: 'manipulation', WebkitTapHighlightColor: 'transparent',
                     }}>
                       {d}
-                      <span style={{ width: 5, height: 5, borderRadius: '50%', background: lijst?.length ? (aan ? '#0a0a0a' : kcalKleur(kc, doel.kcal)) : 'transparent' }} />
+                      <span style={{ width: 5, height: 5, borderRadius: '50%', background: lijst?.length ? (aan ? '#0a0a0a' : kcalKleur(kc, doelVan(k).kcal)) : 'transparent' }} />
                     </button>
                   )
                 })}

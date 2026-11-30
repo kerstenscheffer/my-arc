@@ -19,6 +19,7 @@ import { cardioFoto } from '../workout/utils/workoutFoto'
 import StappenService, { STANDAARD_DOEL } from '../steps/StappenService'
 import { STAPPEN_EVENT } from '../steps/stappenSync'
 import { kcalKleur } from '../meal-plan/utils/kcalKleur'
+import { useMacroHistorie } from '../meal-plan/utils/macroHistorie'
 
 const COLORS = {
   bg: '#0a0a0a',
@@ -1300,6 +1301,8 @@ export default function ClientAgendaView({
   // de agenda naar 't actieve plan i.p.v. de concept dat coach bewerkt.
   mealPlanId: forcedMealPlanId = null,
 }) {
+  // Kcal-doel per datum: een eerdere dag telt tegen de macro's van toen (30 nov 2026).
+  const doelOp = useMacroHistorie(db, client?.id)
   const isMobile = typeof isMobileProp === 'boolean' ? isMobileProp : (typeof window !== 'undefined' && window.innerWidth <= 768)
   const isClient = viewerRole === 'client'
   // Op een telefoon één dag tegelijk.
@@ -2555,7 +2558,7 @@ export default function ClientAgendaView({
               stappenDoel={stappenDoel}
               slaap={lijfWeek[DAYS.indexOf(day)]?.slaap ?? null}
               gewicht={lijfWeek[DAYS.indexOf(day)]?.gewicht ?? null}
-              kcalDoel={Math.round(Number(client?.target_calories) || 0)}
+              kcalDoel={Math.round(Number(doelOp(dForHeader ? toIsoDate(dForHeader) : null, { calories: client?.target_calories }).calories) || 0)}
               echt={isRealiteit}
             />
           )

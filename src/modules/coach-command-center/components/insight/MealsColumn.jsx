@@ -8,6 +8,7 @@
 // Wissel, Barcode, Eigen maaltijd…) en het Inzicht-scherm van de klant opent
 // hier ook.
 
+import { useMacroHistorie } from '../../../meal-plan/utils/macroHistorie'
 import { ConceptHint } from './ConceptenWachten'
 import React, { useEffect, useState } from 'react'
 import {
@@ -373,6 +374,9 @@ export default function MealsColumn({ client, mealData, isMobile, onNavigatePlan
     calories: Math.round(Number(doelBron.target_calories) || 0), protein: Math.round(Number(doelBron.target_protein) || 0),
     carbs: Math.round(Number(doelBron.target_carbs) || 0), fat: Math.round(Number(doelBron.target_fat) || 0),
   } : (mealData.targets || null)
+  // Doel van een eerdere dag: de macro's van toen (macroHistorie.js).
+  const doelOp = useMacroHistorie(db, client?.id)
+  const targetsBasis = targets
 
   const pct = (val, target) => target > 0 ? Math.min(100, Math.round((val / target) * 100)) : 0
   // Binnen 10% van het doel is op doel (groen = behaald); verder eraf blijft wit.
@@ -403,6 +407,7 @@ export default function MealsColumn({ client, mealData, isMobile, onNavigatePlan
   // ── DAY DETAIL ──
   if (view === 'detail' && selectedDay) {
     const dayData = dailyLog[selectedDay]
+    const targets = targetsBasis && doelOp(selectedDay, targetsBasis)
     if (!dayData) { setView('days'); return null }
     const dayMeals = dayData.meals || []
     const grouped = {}

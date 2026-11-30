@@ -604,7 +604,7 @@ export default function TrainingWeekInzicht({ client, db, isMobile, workouts = [
           const meng = (van, naar) => Math.round(van + (naar - van) * stapGroen)
           return (
             <button key={w.k} onClick={(e) => { if (gesleept.current || e.shiftKey) { gesleept.current = false; return } setGekozen(w.d) }}
-              title={`${naam || 'Rust'}${gedaan ? ' · gedaan' : naam ? (w.toekomst ? ' · gepland' : ' · niet gedaan') : ''} · ${fmt(w.stappen)} / ${fmt(stappenDoel)} stappen${slaap[w.k] > 0 ? ` · ${String(Math.round(slaap[w.k] * 10) / 10).replace('.', ',')} uur slaap` : ''}${voeding && voedingWeek.dagen[w.k] ? ` · ${fmt(voedingWeek.dagen[w.k].kcal)} / ${fmt(voedingWeek.doel.kcal)} kcal · ${fmt(voedingWeek.dagen[w.k].eiwit)} / ${fmt(voedingWeek.doel.eiwit)} g eiwit · water ${(voedingWeek.dagen[w.k].waterMl / 1000).toFixed(1).replace('.', ',')} L` : ''}`}
+              title={`${naam || 'Rust'}${gedaan ? ' · gedaan' : naam ? (w.toekomst ? ' · gepland' : ' · niet gedaan') : ''} · ${fmt(w.stappen)} / ${fmt(stappenDoel)} stappen${slaap[w.k] > 0 ? ` · ${String(Math.round(slaap[w.k] * 10) / 10).replace('.', ',')} uur slaap` : ''}${voeding && voedingWeek.dagen[w.k] ? ` · ${fmt(voedingWeek.dagen[w.k].kcal)} / ${fmt(voedingWeek.dagen[w.k].doelKcal || voedingWeek.doel.kcal)} kcal · ${fmt(voedingWeek.dagen[w.k].eiwit)} / ${fmt(voedingWeek.dagen[w.k].doelEiwit || voedingWeek.doel.eiwit)} g eiwit · water ${(voedingWeek.dagen[w.k].waterMl / 1000).toFixed(1).replace('.', ',')} L` : ''}`}
               style={{
                 position: 'relative', flex: 1, minWidth: 0, height: '100%', padding: 0, overflow: 'hidden', borderRadius: 8,
                 // Gecombineerde week: bijna zwart met een haarlijn per twee uur, geen grijs vlak.
@@ -624,7 +624,8 @@ export default function TrainingWeekInzicht({ client, db, isMobile, workouts = [
                   linksboven, en rechts de balken kcal, eiwit en water. */}
               {voeding && (() => {
                 const v = voedingWeek.dagen[w.k] || null
-                const vd = voedingWeek.doel
+                // Doel van die dag zelf (macro's kunnen sindsdien veranderd zijn).
+                const vd = v?.doelKcal ? { kcal: v.doelKcal, eiwit: v.doelEiwit || voedingWeek.doel.eiwit } : voedingWeek.doel
                 const kcal = v ? (v.gelogd ? v.kcal : v.planKcal) : 0
                 const eiwit = v ? (v.gelogd ? v.eiwit : v.planEiwit) : 0
                 const koolh = v ? (v.gelogd ? v.koolh : v.planKoolh) || 0 : 0
