@@ -109,9 +109,10 @@ function tekenOverlay(ctx, overlay, W, H) {
 // boven 'Maand X' op de kaart (aan/uit in het vergelijk-scherm, 27 okt 2026).
 export async function tekenTransformatie(canvas, first, last, { startDatum, afgebroken, formaat = '4:5', uitsnede = {}, gewichten = null } = {}) {
   const { W, H } = FORMATEN[formaat] || FORMATEN['4:5']
+  // Zonder `last` (nog maar één foto, 30 nov 2026): links de foto, rechts leeg.
   const [imgA, imgB, overlay] = await Promise.all([
     loadImg(fotoWeergaveUrl(first.photo_url, { breedte: 1000, kwaliteit: 85 }), true),
-    loadImg(fotoWeergaveUrl(last.photo_url, { breedte: 1000, kwaliteit: 85 }), true),
+    last ? loadImg(fotoWeergaveUrl(last.photo_url, { breedte: 1000, kwaliteit: 85 }), true) : Promise.resolve(null),
     loadImg(OVERLAY_SRC, false),
   ])
   if (afgebroken?.()) return false
@@ -120,7 +121,8 @@ export async function tekenTransformatie(canvas, first, last, { startDatum, afge
   if (canvas.height !== H) canvas.height = H
   ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H)
   tekenFoto(ctx, imgA, 0, 0, W / 2, H, uitsnede.links)       // links = eerste
-  tekenFoto(ctx, imgB, W / 2, 0, W / 2, H, uitsnede.rechts)  // rechts = laatste
+  if (imgB) tekenFoto(ctx, imgB, W / 2, 0, W / 2, H, uitsnede.rechts)  // rechts = laatste
+  else { ctx.fillStyle = '#141414'; ctx.fillRect(W / 2, 0, W / 2, H) }
   const k = tekenOverlay(ctx, overlay, W, H)
 
   const begin = new Date(startDatum || first.photo_date)
@@ -132,14 +134,20 @@ export async function tekenTransformatie(canvas, first, last, { startDatum, afge
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
   const y = H - (OVERLAY_H - 1161) * k   // zelfde hoogte als het logo (was H * 0.86 bij 4:5)
   ctx.fillText(`Maand ${maand(first.photo_date)}`, W * 0.24, y)
-  ctx.fillText(`Maand ${maand(last.photo_date)}`, W * 0.76, y)
+  if (last) ctx.fillText(`Maand ${maand(last.photo_date)}`, W * 0.76, y)
+  else {
+    ctx.save(); ctx.shadowBlur = 0; ctx.fillStyle = 'rgba(255,255,255,0.45)'
+    ctx.font = `800 ${Math.round(44 * k)}px Arial, sans-serif`
+    ctx.fillText('Volgende foto', W * 0.75, H * 0.42)
+    ctx.restore()
+  }
   if (gewichten) {
     const kg = (v) => `${String(Math.round(v * 10) / 10).replace('.', ',')} kg`
     ctx.font = `900 ${Math.round(40 * k)}px Arial, sans-serif`
     ctx.fillStyle = 'rgba(255,255,255,0.92)'
     const yk = y - 62 * k
     if (Number.isFinite(gewichten.links)) ctx.fillText(kg(gewichten.links), W * 0.24, yk)
-    if (Number.isFinite(gewichten.rechts)) ctx.fillText(kg(gewichten.rechts), W * 0.76, yk)
+    if (last && Number.isFinite(gewichten.rechts)) ctx.fillText(kg(gewichten.rechts), W * 0.76, yk)
   }
   ctx.restore()
   return true

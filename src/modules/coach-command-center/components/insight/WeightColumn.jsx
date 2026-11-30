@@ -15,9 +15,14 @@ import GewichtBandGrafiek from './GewichtBandGrafiek'
 import MetingenTabel from './MetingenTabel'
 import DoelenMacrosPaneel from './DoelenMacrosPaneel'
 import SlaapInsight from './SlaapInsight'
+import { MarkeringenBalk } from './GewichtMarkeringen.jsx'
+import { useGewichtMarkeringen } from './gewichtMarkeringen.js'
 
 import { PRIVE_FOTO } from '../../utils/privacyModus'
 import BeforeAfterCard from '../../../progress/components/BeforeAfterCard'
+// Zelfde woorden als BeforeAfterCard: welke foto bij welke hoek hoort.
+const HOEK_WOORDEN = { front: ['front', 'voor'], side: ['side', 'zij'], back: ['back', 'achter', 'rug'] }
+const isHoek = (p, hoek) => { const s = String(p?.metadata?.subtype || p?.photo_type || '').toLowerCase(); return HOEK_WOORDEN[hoek].some(x => s === x || s.includes(x)) }
 const formatDate = (d) => { if (!d) return '-'; const dt = new Date(d); return dt.toLocaleDateString('nl-NL', { day: 'numeric', month: 'short', year: dt.getFullYear() !== new Date().getFullYear() ? 'numeric' : undefined }) }
 
 // Venster voor de drie dingen die niet altijd in beeld hoeven: doelen & macro's,
@@ -57,7 +62,9 @@ function Venster({ titel, icoon, breed = 520, isMobile, onSluit, children }) {
   )
 }
 
-export default function WeightColumn({ client, weightData, circumData, photos, coachingPlan, isMobile, onOpenGallery, db, onClientUpdate, fotosNaast = false, strookSlot = null, onOpenVenster = null }) {
+export default function WeightColumn({ client, weightData, circumData, photos, coachingPlan, isMobile, onOpenGallery, db, onClientUpdate, fotosNaast = false, strookSlot = null, onOpenVenster = null, fotoGrid = null, onVergelijk = null }) {
+  // Markeringen in de grafiek: ziek, vakantie, macro's aangepast (30 nov 2026).
+  const { markeringen, gebeurtenissen, laad: laadMarkeringen } = useGewichtMarkeringen(db, client?.id)
   const history = weightData?.history || []
   // Actieve fase, aangeleverd door FasePaneel. Bepaalt vanaf wanneer
   // "sinds start" telt.
@@ -147,7 +154,7 @@ export default function WeightColumn({ client, weightData, circumData, photos, c
         {circumData?.latest && (
           <button onClick={() => setVenster('omtrek')} title="Omtrek" aria-label="Omtrek" style={kopIcoon}><Ruler size={15} /></button>
         )}
-        {photos.length > 0 && onOpenGallery && (
+        {photos.length > 0 && onOpenGallery && !(fotosNaast && fotoGrid) && (
           <button onClick={onOpenGallery} title="Alle foto's bekijken" style={kopKnopStijl}>
             <Camera size={12} /> Foto's <span style={{ fontWeight: 700, color: 'rgba(255,255,255,0.5)' }}>{photos.length}</span>
           </button>
@@ -195,7 +202,11 @@ export default function WeightColumn({ client, weightData, circumData, photos, c
             onBijsturen={(kcal) => { setVoorstel(kcal); setVenster('doelen') }}
             isMobile={isMobile}
             toonOordeel={false}
+            markeringen={markeringen}
           />
+        )}
+        {(history.length > 0 || actieveFase) && db && (
+          <MarkeringenBalk db={db} clientId={client?.id} gebeurtenissen={gebeurtenissen} onGewijzigd={laadMarkeringen} isMobile={isMobile} />
         )}
         {/* Slaap hoort bij gewicht: een week slecht slapen laat de weegschaal
             stijgen zonder dat er aan het eten iets veranderd is, en dan zoek je
@@ -240,16 +251,38 @@ export default function WeightColumn({ client, weightData, circumData, photos, c
       {/* Progressie naast de grafiek (17 nov 2026, Kersten): de MY ARC-transformatiekaart
           per hoek (eerste tegen laatste foto), voor, zijkant en achter. Klik = alle foto's. */}
       {fotosNaast && !isMobile && photos.length > 0 && (
-        <div style={{ width: '50%', maxWidth: 600, flexShrink: 0, borderLeft: '1px solid rgba(255,255,255,0.06)', display: 'flex', alignItems: 'center', gap: 8, padding: '0.6rem 0.7rem', overflow: 'hidden' }}>
-          {[['front', 'Voor'], ['side', 'Zijkant'], ['back', 'Achter']].map(([hoek, label]) => (
-            <button key={hoek} type="button" onClick={() => onOpenGallery?.()} title={`${label}: alle foto's bekijken`}
-              style={{ flex: 1, minWidth: 0, padding: 0, background: 'none', border: 'none', cursor: 'pointer', fontFamily: 'inherit' }}>
-              <span className={PRIVE_FOTO} style={{ display: 'block' }}>
-                <BeforeAfterCard bare verbergDownload client={client} db={db} isMobile={false} hoek={hoek} fotos={fotoLijst} />
-              </span>
-              <span style={{ display: 'block', marginTop: 5, fontSize: '0.62rem', fontWeight: 900, letterSpacing: '0.08em', textTransform: 'uppercase', color: 'rgba(255,255,255,0.55)', textAlign: 'center' }}>{label}</span>
-            </button>
-          ))}
+        <div style={{ width: '50%', maxWidth: 600, flexShrink: 0, borderLeft: '1px solid rgba(255,255,255,0.06)', display: 'flex', flexDirection: 'column', padding: '0.6rem 0.7rem', overflow: 'hidden' }}>
+          {/* Kop: aantal foto's en Vergelijken. De losse knop "Foto's" is weg: het
+              overzicht staat er direct onder (30 nov 2026, Kersten). */}
+          <div style={{ flexShrink: 0, display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
+            <Camera size={14} color="#fff" strokeWidth={2.6} />
+            <span style={{ flex: 1, fontSize: '0.86rem', fontWeight: 900, color: '#fff' }}>
+              Foto's <span style={{ fontWeight: 700, color: 'rgba(255,255,255,0.5)' }}>{photos.length}</span>
+            </span>
+            {onVergelijk && (
+              <button onClick={onVergelijk} style={{ height: 30, padding: '0 0.8rem', borderRadius: 9, background: '#fff', border: 'none', color: '#0a0a0a', fontSize: '0.78rem', fontWeight: 900, fontFamily: 'inherit', cursor: 'pointer' }}>
+                Vergelijken
+              </button>
+            )}
+          </div>
+          {/* Per hoek de transformatiekaart; met één foto alvast de linkerhelft. */}
+          <div style={{ flexShrink: 0, display: 'flex', gap: 8 }}>
+            {[['front', 'Voor'], ['side', 'Zijkant'], ['back', 'Achter']].filter(([hoek]) => fotoLijst.some(p => isHoek(p, hoek))).map(([hoek, label]) => (
+              <button key={hoek} type="button" onClick={() => (onVergelijk || onOpenGallery)?.()} title={`${label}: vergelijken`}
+                style={{ flex: 1, minWidth: 0, maxWidth: '33.4%', padding: 0, background: 'none', border: 'none', cursor: 'pointer', fontFamily: 'inherit' }}>
+                <span className={PRIVE_FOTO} style={{ display: 'block' }}>
+                  <BeforeAfterCard bare verbergDownload client={client} db={db} isMobile={false} hoek={hoek} fotos={fotoLijst} />
+                </span>
+                <span style={{ display: 'block', marginTop: 5, fontSize: '0.62rem', fontWeight: 900, letterSpacing: '0.08em', textTransform: 'uppercase', color: 'rgba(255,255,255,0.55)', textAlign: 'center' }}>{label}</span>
+              </button>
+            ))}
+          </div>
+          {/* Alle foto's direct eronder. */}
+          {fotoGrid && (
+            <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', marginTop: 12 }}>
+              {fotoGrid}
+            </div>
+          )}
         </div>
       )}
       </div>

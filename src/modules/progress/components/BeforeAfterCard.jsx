@@ -61,8 +61,9 @@ export default function BeforeAfterCard({ client, db, isMobile, bare = false, fa
         // de 'Achter'-kolom stiekem voorkant-foto's kunnen tonen.
         if (hoek) {
           const eigen = all.filter(p => isHoek(p, hoek))
-          if (eigen.length < 2) { if (!cancelled) setStatus('empty'); return }
-          if (!cancelled) setPair({ first: eigen[0], last: eigen[eigen.length - 1] })
+          if (!eigen.length) { if (!cancelled) setStatus('empty'); return }
+          // Eén foto: alvast de linkerhelft (30 nov 2026, Kersten).
+          if (!cancelled) setPair({ first: eigen[0], last: eigen.length >= 2 ? eigen[eigen.length - 1] : null })
           return
         }
 
@@ -80,8 +81,9 @@ export default function BeforeAfterCard({ client, db, isMobile, bare = false, fa
           const withTwo = Object.values(groups).find(g => g.length >= 2)
           use = withTwo || []
         }
-        if (use.length < 2) { if (!cancelled) setStatus('empty'); return }
-        if (!cancelled) setPair({ first: use[0], last: use[use.length - 1] })
+        if (use.length < 2 && front.length === 1) use = front
+        if (!use.length) { if (!cancelled) setStatus('empty'); return }
+        if (!cancelled) setPair({ first: use[0], last: use.length >= 2 ? use[use.length - 1] : null })
       } catch (e) { console.error('BeforeAfter laden mislukt:', e); if (!cancelled) setStatus('error') }
     })()
     return () => { cancelled = true }
@@ -124,7 +126,7 @@ export default function BeforeAfterCard({ client, db, isMobile, bare = false, fa
           <img src={OVERLAY_SRC} alt="" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', pointerEvents: 'none' }} />
           {status === 'empty' && (
             <div style={{ position: 'absolute', top: 10, left: 10, right: 10, textAlign: 'center', fontSize: 12, fontWeight: 700, color: 'rgba(255,255,255,0.85)', textShadow: '0 1px 3px rgba(0,0,0,0.8)' }}>
-              {hoek ? 'Nog geen 2 foto\'s' : "Nog geen before/after — upload 2 voorkant-foto's"}
+              {hoek ? 'Nog geen foto' : "Nog geen before/after — upload 2 voorkant-foto's"}
             </div>
           )}
         </>

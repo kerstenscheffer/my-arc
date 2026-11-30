@@ -282,6 +282,7 @@ export default function ClientInsightModal({ isOpen, onClose, client, isMobile, 
         photos={photos} coachingPlan={effectiveClient.coachingPlan} isMobile={klein}
         onOpenGallery={() => setShowGallery(true)}
         fotosNaast={breedGewicht && !klein}
+        fotoGrid={breedGewicht && !klein ? fotoGrid() : null} onVergelijk={() => setShowCompare(true)}
         db={db} onClientUpdate={handleClientUpdate}
       />
     )
@@ -902,8 +903,7 @@ export default function ClientInsightModal({ isOpen, onClose, client, isMobile, 
               <WeightColumn
                 client={effectiveClient} weightData={weightData} circumData={circumData}
                 photos={photos} coachingPlan={effectiveClient.coachingPlan} isMobile={false}
-                onOpenGallery={() => setGewichtFotos(true)}
-                fotosNaast
+                fotosNaast fotoGrid={fotoGrid()} onVergelijk={() => setShowCompare(true)}
                 db={db} onClientUpdate={handleClientUpdate}
                 strookSlot={gewichtSlot} onOpenVenster={() => setShowGewicht(true)}
               />

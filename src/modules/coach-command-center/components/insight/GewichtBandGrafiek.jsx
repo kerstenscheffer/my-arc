@@ -13,7 +13,7 @@
 
 import { useMemo, useState } from 'react'
 import {
-  ComposedChart, Area, Line, Scatter, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, ReferenceLine,
+  ComposedChart, Area, Line, Scatter, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, ReferenceLine, ReferenceArea,
 } from 'recharts'
 import { Info } from 'lucide-react'
 import KopKeuze from './KopKeuze'
@@ -73,6 +73,9 @@ function Kaartje({ active, payload, label }) {
       {regel('Weging', meting != null ? `${meting} kg` : null)}
       {regel('Streeftempo', doel != null ? `${doel} kg` : null)}
       {regel('Band', Array.isArray(band) && band[0] !== band[1] ? `${band[0]} – ${band[1]} kg` : null)}
+      {(payload[0]?.payload?.notities || []).map((n, i) => (
+        <div key={`n${i}`} style={{ fontSize: '0.7rem', fontWeight: 900, color: n.kleur, marginTop: 3 }}>{n.tekst}</div>
+      ))}
     </div>
   )
 }
@@ -170,6 +173,9 @@ export default function GewichtBandGrafiek({
   // Trackingpagina van de klant: het weekdoel staat op dezelfde regel als de
   // keuzes, en `tussen` (de tempo-strook) komt tussen die regel en de grafiek.
   toonDoel = false, tussen = null,
+  // Markeringen (30 nov 2026): [{ datum, tot?, kort, tekst, kleur }] — ziek,
+  // vakantie, macrowijziging. Lijn op de dag, of een vlak als er een tot is.
+  markeringen = [],
 }) {
   const [uitleg, setUitleg] = useState(false)
   const [weergave, setWeergave] = useState('grafiek')   // 'grafiek' | 'tabel'
@@ -400,7 +406,22 @@ export default function GewichtBandGrafiek({
     )
   }
 
-  const { config, punten, laatste } = model
+  const { config, punten: kalePunten, laatste } = model
+  // Markeringen op de x-as: die is per label, dus een datum zonder weging
+  // schuift naar de eerstvolgende dag die wel in de grafiek staat.
+  const isoVan = (p) => String(p.datum).slice(0, 10)
+  const eersteIso = kalePunten.length ? isoVan(kalePunten[0]) : null
+  const laatsteIso = kalePunten.length ? isoVan(kalePunten[kalePunten.length - 1]) : null
+  const labelOp = (iso) => kalePunten.find(x => isoVan(x) >= iso)?.label || null
+  const marks = (markeringen || [])
+    .filter(m => eersteIso && (m.tot || m.datum) >= eersteIso && m.datum <= laatsteIso)
+    .map(m => ({ ...m, x1: labelOp(m.datum < eersteIso ? eersteIso : m.datum), x2: m.tot ? (labelOp(m.tot) || kalePunten[kalePunten.length - 1].label) : null }))
+    .filter(m => m.x1)
+  const punten = marks.length ? kalePunten.map(p => {
+    const d = isoVan(p)
+    const hier = marks.filter(m => (m.x2 ? d >= m.datum && d <= m.tot : m.x1 === p.label))
+    return hier.length ? { ...p, notities: hier.map(m => ({ tekst: m.tekst, kleur: m.kleur })) } : p
+  }) : kalePunten
   // Eén gradient-id per weergave: twee grafieken op één pagina zouden anders
   // elkaars verloop gebruiken.
   const kleurId = `${client?.id || 'x'}-${gekozen || 'nu'}`
@@ -622,6 +643,14 @@ export default function GewichtBandGrafiek({
               dataKey="trend" stroke={`url(#trend-${kleurId})`} strokeWidth={2.6} dot={false}
               isAnimationActive={false} connectNulls
             />
+            {/* Markeringen: ziek, vakantie, macro's aangepast. */}
+            {marks.map((m, i) => (m.x2 && m.x2 !== m.x1 ? (
+              <ReferenceArea key={`m${i}`} x1={m.x1} x2={m.x2} fill={m.kleur} fillOpacity={0.1} stroke="none"
+                label={{ value: m.kort, position: 'insideTop', fill: m.kleur, fontSize: 9, fontWeight: 900 }} />
+            ) : (
+              <ReferenceLine key={`m${i}`} x={m.x1} stroke={m.kleur} strokeOpacity={0.55} strokeDasharray="2 3"
+                label={{ value: m.kort, position: 'insideTopLeft', fill: m.kleur, fontSize: 9, fontWeight: 900 }} />
+            )))}
             {/* Waar een nieuwe fase begint. */}
             {(model.grenzen || []).map(g => (
               <ReferenceLine
