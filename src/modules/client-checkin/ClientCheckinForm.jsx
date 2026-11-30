@@ -1018,7 +1018,7 @@ export default function ClientCheckinForm({ db, client, onSubmitted, onClose, ti
           Check-in verstuurd
         </h2>
         <p style={{ color: '#fff', fontSize: isMobile ? '0.95rem' : '1rem', fontWeight: 700 }}>
-          Maandag kijkt Kersten alles na en krijg je een video met feedback en je punten voor de komende week.
+          Ik check elke maandag en donderdag je check-in en cijfers. Heb je vragen of iets anders? Stuur me direct een appje.
         </p>
       </div>
     )
