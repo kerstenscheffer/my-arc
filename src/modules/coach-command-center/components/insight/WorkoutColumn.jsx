@@ -9,7 +9,7 @@ import WorkoutOverviewChart from './WorkoutOverviewChart'
 import CardioInsightBlock from './CardioInsightBlock'
 import StappenInsight from './StappenInsight'
 import TrainingWeekInzicht from './TrainingWeekInzicht'
-import { leesFeedbackVanDag, GEVOEL, spierWoord } from '../../../workout/bouwfase/bouwfaseData'
+import { leesFeedbackVanDag, GEVOEL, DUUR, spierWoord } from '../../../workout/bouwfase/bouwfaseData'
 import { rirLabel, POMP, WERKDRUK, spierpijnVan } from '../../../workout/bouwfase/rir'
 import { spierVan } from '../../../manual-workout-builder/spierGroepen'
 import { ConceptHint } from './ConceptenWachten'
@@ -177,6 +177,12 @@ function PlanWijzigingen({ db, client, isMobile, altijdOpen = false }) {
 }
 
 // alleenSessies: alleen de gelogde sessies (pop-up in de workout-builder).
+// Het cijfer en "te lang / goed / kan meer" dat de klant na de training gaf
+// (training_feedback, soort workout). Kleur zoals in het feedbackblad.
+const scoreKleur = (n) => (n >= 7 ? '#10b981' : n >= 5 ? '#f59e0b' : '#ef4444')
+const duurLabel = (id) => DUUR.find(x => x.id === id)?.label || null
+const duurKleur = (id) => (id === 'lang' ? '#ef4444' : id === 'kort' ? '#10b981' : '#fff')
+
 export default function WorkoutColumn({ db, workoutData, exerciseProgress = {}, isMobile, onNavigateWorkout, client, onClose, alleenSessies = false, voeding = null }) {
   const [view, setView] = useState('sessions')
   const [selectedSession, setSelectedSession] = useState(null)
@@ -198,6 +204,28 @@ export default function WorkoutColumn({ db, workoutData, exerciseProgress = {}, 
   // 'bouwfase' | 'cardio' | 'aangepast' | null. In beeld blijven de week en de sessies.
   const [venster, setVenster] = useState(null)
   const workouts = workoutData?.workouts || []
+
+  // Feedback na de training per dag, voor de sessiekaarten in de builder (30 nov 2026,
+  // Kersten): cijfer, duur en toelichting in één oogopslag, zonder elke sessie te openen.
+  const [fbPerDag, setFbPerDag] = useState({})
+  useEffect(() => {
+    if (!alleenSessies || !client?.id || !db?.supabase) return
+    let weg = false
+    db.supabase.from('training_feedback').select('datum, soort, score, duur, opmerking')
+      .eq('client_id', client.id).in('soort', ['workout', 'oefening'])
+      .order('datum', { ascending: false }).limit(600)
+      .then(({ data }) => {
+        if (weg) return
+        const uit = {}
+        for (const r of data || []) {
+          const d = (uit[r.datum] ||= { workout: null, opmerkingen: 0 })
+          if (r.soort === 'workout') d.workout = r
+          if (String(r.opmerking || '').trim()) d.opmerkingen++
+        }
+        setFbPerDag(uit)
+      }, () => {})
+    return () => { weg = true }
+  }, [alleenSessies, client?.id, db])
 
   // Wissels van de klant in dít plan. Eerder telde dit alle overrides van
   // de klant ooit, over alle plannen en weken heen, en stond het als los
@@ -419,7 +447,7 @@ export default function WorkoutColumn({ db, workoutData, exerciseProgress = {}, 
     const detail = alleenSessies ? null
       : view === 'exercises' && selectedSession ? (
         <SessieOefeningen
-          db={db} isMobile={isMobile} selectedSession={selectedSession}
+          db={db} isMobile={isMobile} selectedSession={selectedSession} klantId={client?.id}
           exs={getSessionExercises()}
           onBack={sluitDetail}
           onKies={(naam) => { setSelectedExercise(naam); setView('progress') }}
@@ -565,7 +593,10 @@ export default function WorkoutColumn({ db, workoutData, exerciseProgress = {}, 
             const weekdag = WEEKDAG_NL[String(w.day_name || '').toLowerCase()] || w.day_name || ''
             const trainingNaam = naamVoorSessie(w)
             const naam = trainingNaam || weekdag || 'Training'
-            const hoogte = isMobile ? 74 : 82
+            const fb = fbPerDag[String(w.workout_date || '').slice(0, 10)] || null
+            const fbW = fb?.workout || null
+            const fbOpm = String(fbW?.opmerking || '').trim()
+            const hoogte = (isMobile ? 74 : 82) + (fbOpm ? 20 : 0)
             const wissels = wisselsVoorSessie(w)
             const aantalWissels = Object.keys(wissels).length
             return (
@@ -625,9 +656,14 @@ export default function WorkoutColumn({ db, workoutData, exerciseProgress = {}, 
                         <FeelingIcon size={11} strokeWidth={2.6} />{feelingCfg.label}
                       </span>
                     )}
-                    {(parsed.note || exerciseNotesCount > 0) && (
-                      <span title={`${exerciseNotesCount + (parsed.note ? 1 : 0)} notitie(s)`} style={{ display: 'inline-flex', alignItems: 'center', gap: 2, flexShrink: 0, fontSize: '0.62rem', fontWeight: 900, color: '#fff', textShadow: '0 1px 6px rgba(0,0,0,0.9)' }}>
-                        <MessageSquare size={11} strokeWidth={2.6} />{exerciseNotesCount + (parsed.note ? 1 : 0)}
+                    {fbW?.score != null && (
+                      <span title="Cijfer na de training" style={{ flexShrink: 0, fontSize: '0.72rem', fontWeight: 900, color: scoreKleur(fbW.score), textShadow: '0 1px 6px rgba(0,0,0,0.9)', fontVariantNumeric: 'tabular-nums' }}>
+                        {fbW.score}/10
+                      </span>
+                    )}
+                    {(parsed.note || exerciseNotesCount > 0 || fb?.opmerkingen > 0) && (
+                      <span title={`${exerciseNotesCount + (parsed.note ? 1 : 0) + (fb?.opmerkingen || 0)} notitie(s)`} style={{ display: 'inline-flex', alignItems: 'center', gap: 2, flexShrink: 0, fontSize: '0.62rem', fontWeight: 900, color: '#fff', textShadow: '0 1px 6px rgba(0,0,0,0.9)' }}>
+                        <MessageSquare size={11} strokeWidth={2.6} />{exerciseNotesCount + (parsed.note ? 1 : 0) + (fb?.opmerkingen || 0)}
                       </span>
                     )}
                     <span style={{ flexShrink: 0, fontSize: '0.62rem', fontWeight: 800, color: 'rgba(255,255,255,0.65)', fontVariantNumeric: 'tabular-nums', textShadow: '0 1px 6px rgba(0,0,0,0.9)' }}>
@@ -642,7 +678,15 @@ export default function WorkoutColumn({ db, workoutData, exerciseProgress = {}, 
                     whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
                   }}>
                     {w.is_completed ? 'Voltooid' : 'Training'}{trainingNaam && weekdag ? ` · ${weekdag}` : ''}{aantalOef > 0 ? ` · ${aantalOef} oefeningen` : ''}
+                    {duurLabel(fbW?.duur) && <span style={{ color: duurKleur(fbW.duur) }}> · {duurLabel(fbW.duur)}</span>}
                   </span>
+                  {fbOpm && (
+                    <span style={{
+                      marginTop: 3, fontSize: '0.74rem', fontWeight: 700, fontStyle: 'italic', color: '#fff',
+                      whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
+                      textShadow: '0 1px 6px rgba(0,0,0,0.9)',
+                    }}>"{fbOpm}"</span>
+                  )}
                 </div>
               </button>
             )
@@ -670,7 +714,7 @@ export default function WorkoutColumn({ db, workoutData, exerciseProgress = {}, 
   if (view === 'exercises' && selectedSession) {
     return (
       <SessieOefeningen
-        db={db} isMobile={isMobile} selectedSession={selectedSession}
+        db={db} isMobile={isMobile} selectedSession={selectedSession} klantId={client?.id}
         exs={getSessionExercises()}
         onBack={() => { setView('sessions'); setSelectedSession(null) }}
         onKies={(naam) => { setSelectedExercise(naam); setView('progress') }}
@@ -689,18 +733,18 @@ export default function WorkoutColumn({ db, workoutData, exerciseProgress = {}, 
 // scrollvlak (voor de kaart Training in Coach Inzicht).
 // `historie(naam)`: eerdere sessies van die oefening; dan staat in de kaart een
 // kleine tabel met de sets per datum in plaats van alleen deze sessie.
-function SessieOefeningen({ db, isMobile, selectedSession, exs, onBack, onKies, ingebed = false, historie = null, spierVanNaam = null }) {
+function SessieOefeningen({ db, isMobile, selectedSession, exs, onBack, onKies, ingebed = false, historie = null, spierVanNaam = null, klantId = null }) {
   // De herstel- en gevoelsvragen van die dag (training_feedback), alleen in de
   // ingebedde kaarten: per oefening onder de titel, per spiergroep erboven.
   const [feedback, setFeedback] = useState(null)
-  const fbKlant = selectedSession?.client_id || null
+  const fbKlant = selectedSession?.client_id || klantId || null
   const fbDag = String(selectedSession?.workout_date || '').slice(0, 10)
   useEffect(() => {
-    if (!ingebed || !db?.supabase || !fbKlant || !fbDag) return
+    if (!db?.supabase || !fbKlant || !fbDag) return
     let weg = false
     leesFeedbackVanDag(db.supabase, fbKlant, fbDag).then(f => { if (!weg) setFeedback(f) }, () => {})
     return () => { weg = true }
-  }, [ingebed, db, fbKlant, fbDag])
+  }, [db, fbKlant, fbDag])
   // Bij welke spiergroep hoort een oefening: wat de klant erbij invulde, anders het plan.
   const groepVan = (ex) => feedback?.oefening?.[String(ex?.name || '').trim().toLowerCase()]?.spiergroep || spierVanNaam?.(ex?.name) || null
   const herstelGroepen = feedback ? [...new Set([...Object.keys(feedback.herstel || {}), ...Object.keys(feedback.spier || {})])] : []
@@ -804,12 +848,21 @@ function SessieOefeningen({ db, isMobile, selectedSession, exs, onBack, onKies, 
           {/* Herstel per spiergroep hoort bij de eerste oefening van die spiergroep
               (zie de kaart). Hier alleen wat bij geen oefening past, en de
               toelichting op de workout; het cijfer staat in de kopregel. */}
-          {ingebed && feedback && (() => {
+          {feedback && (() => {
             const rest = herstelGroepen.filter(g => !exs.some(e => groepVan(e) === g))
             const w = feedback.workout
-            if (!rest.length && !w?.opmerking) return null
+            // In het losse detail (builder, pop-up) staat het cijfer niet in een kopregel: hier erbij.
+            const kop = !ingebed && w && (w.score != null || duurLabel(w.duur))
+            if (!rest.length && !w?.opmerking && !kop) return null
             return (
-              <div style={{ margin: '0 0 0.5rem', display: 'flex', flexDirection: 'column', gap: 3 }}>
+              <div style={{ margin: ingebed ? '0 0 0.5rem' : '0 1rem 0.6rem', display: 'flex', flexDirection: 'column', gap: 3 }}>
+                {kop && (
+                  <div style={{ fontSize: '0.8rem', fontWeight: 900, color: '#fff' }}>
+                    Na de training
+                    {w.score != null && <span style={{ color: scoreKleur(w.score) }}> · {w.score}/10</span>}
+                    {duurLabel(w.duur) && <span style={{ color: duurKleur(w.duur) }}> · {duurLabel(w.duur)}</span>}
+                  </div>
+                )}
                 {w?.opmerking && <div style={{ fontSize: '0.74rem', fontWeight: 700, fontStyle: 'italic', color: 'rgba(255,255,255,0.7)' }}>{w.opmerking}</div>}
                 {rest.map(g => <div key={g}>{herstelRegel(g)}</div>)}
               </div>
@@ -841,13 +894,13 @@ function SessieOefeningen({ db, isMobile, selectedSession, exs, onBack, onKies, 
                   )}
                 </div>
                 {/* Herstel van de spiergroep: bij de eerste oefening van die groep. */}
-                {ingebed && (() => {
+                {(() => {
                   const g = groepVan(ex)
                   if (!g || !herstelGroepen.includes(g) || exs.findIndex(e => groepVan(e) === g) !== idx) return null
                   return <div style={{ marginTop: 2 }}>{herstelRegel(g)}</div>
                 })()}
                 {/* Wat de klant na deze oefening invulde: cijfer, uitvoering, herhalingen over, pomp. */}
-                {ingebed && (() => {
+                {(() => {
                   const f = feedback?.oefening?.[String(ex.name || '').trim().toLowerCase()]
                   if (!f) return null
                   const gevoel = f.gevoel && f.gevoel !== 'goed' ? GEVOEL.find(x => x.id === f.gevoel)?.label : null
