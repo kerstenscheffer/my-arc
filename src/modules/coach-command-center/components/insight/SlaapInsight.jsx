@@ -180,6 +180,15 @@ export default function SlaapInsight({ db, client, isMobile, startNacht = null, 
               {gemHrv != null ? ` · HRV ±${gemHrv} ms` : ''}
             </div>
           )}
+          {/* De norm, zodat de kleuren in de nachten iets zeggen. */}
+          {nachten.some(n => n.diep || n.rem || n.rust != null || n.hrv != null) && (
+            <div style={{ fontSize: '0.66rem', fontWeight: 700, color: 'rgba(255,255,255,0.6)', marginTop: 4, lineHeight: 1.45 }}>
+              <b style={{ color: '#fff', fontWeight: 900 }}>Goed:</b> diep {NORM.diep[0]}–{NORM.diep[1]}% van de nacht · REM {NORM.rem[0]}–{NORM.rem[1]}%
+              {gemRust != null ? ` · rust-HR rond of onder ${gemRust}` : ''}
+              {gemHrv != null ? ` · HRV rond of boven ${gemHrv} ms` : ''}
+              <span style={{ color: 'rgba(255,255,255,0.4)' }}>{(gemRust != null || gemHrv != null) ? ' (eigen gemiddelde; rust-HR 5+ hoger of HRV 15%+ lager = minder hersteld)' : ''}</span>
+            </div>
+          )}
         </div>
       </div>
 
@@ -224,7 +233,7 @@ export default function SlaapInsight({ db, client, isMobile, startNacht = null, 
       </div>
 
       {/* De aangetikte nacht, voluit. */}
-      {actief && <NachtRegel n={actief} vet paars={paars} />}
+      {actief && <NachtRegel n={actief} vet paars={paars} gemRust={gemRust} gemHrv={gemHrv} />}
 
       {/* Alle gelogde nachten, nieuwste boven. Wat de klant schreef staat
           erbij: vaak de enige regel die zegt waar het gesprek over moet gaan. */}
@@ -237,13 +246,32 @@ export default function SlaapInsight({ db, client, isMobile, startNacht = null, 
           Alle {gelogd.length} nachten
         </button>
       )}
-      {lijstOpen && [...gelogd].reverse().map(n => <NachtRegel key={n.iso} n={n} paars={paars} />)}
+      {lijstOpen && [...gelogd].reverse().map(n => <NachtRegel key={n.iso} n={n} paars={paars} gemRust={gemRust} gemHrv={gemHrv} />)}
     </div>
   )
 }
 
+// Wat "goed" is (30 nov 2026, Kersten): diep en REM als deel van de nacht
+// (gangbare normen volwassenen: diep 13-23%, REM 20-25%). Rusthartslag en HRV
+// verschillen sterk per persoon, dus die meten we aan het eigen gemiddelde:
+// rust-HR 5+ slagen boven je gemiddelde of HRV 15%+ eronder = minder hersteld.
+const GROEN = '#10b981', ORANJE = '#f59e0b', ROOD = '#ef4444'
+const NORM = { diep: [13, 23], rem: [20, 25] }
+const kleurFase = (pct, [laag]) => (pct >= laag ? GROEN : pct >= laag - 4 ? ORANJE : ROOD)
+const kleurRust = (v, gem) => (gem == null ? '#fff' : v >= gem + 8 ? ROOD : v >= gem + 5 ? ORANJE : v <= gem - 2 ? GROEN : '#fff')
+const kleurHrv = (v, gem) => (gem == null ? '#fff' : v <= gem * 0.75 ? ROOD : v <= gem * 0.85 ? ORANJE : v >= gem * 1.05 ? GROEN : '#fff')
+
 // Eén nacht: "zo 18 → ma 19 okt  23:30 → 06:45  7,3 uur  6/10" + notitie.
-function NachtRegel({ n, vet = false, paars = false }) {
+function NachtRegel({ n, vet = false, paars = false, gemRust = null, gemHrv = null }) {
+  const pct = (min) => (n.uren ? Math.round((min / 60 / n.uren) * 100) : null)
+  const waarde = (tekst, kleur) => <span style={{ color: kleur, fontWeight: 900 }}>{tekst}</span>
+  const delen = [
+    n.horloge ? 'horloge' : null,
+    n.diep ? <>diep {waarde(`${uurTekst(Math.round((n.diep / 60) * 10) / 10)}${pct(n.diep) != null ? ` (${pct(n.diep)}%)` : ''}`, pct(n.diep) != null ? kleurFase(pct(n.diep), NORM.diep) : '#fff')}</> : null,
+    n.rem ? <>REM {waarde(`${uurTekst(Math.round((n.rem / 60) * 10) / 10)}${pct(n.rem) != null ? ` (${pct(n.rem)}%)` : ''}`, pct(n.rem) != null ? kleurFase(pct(n.rem), NORM.rem) : '#fff')}</> : null,
+    n.rust != null ? <>rust-HR {waarde(Math.round(n.rust), kleurRust(n.rust, gemRust))}</> : null,
+    n.hrv != null ? <>HRV {waarde(`${Math.round(n.hrv)} ms`, kleurHrv(n.hrv, gemHrv))}</> : null,
+  ].filter(Boolean)
   return (
     <div style={{ marginTop: vet ? 6 : 3, padding: vet ? '6px 8px' : '3px 0', borderRadius: 6, background: vet ? 'rgba(255,255,255,0.05)' : 'none' }}>
       <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', gap: '0 8px', fontSize: vet ? '0.72rem' : '0.66rem', fontWeight: 800 }}>
@@ -254,13 +282,7 @@ function NachtRegel({ n, vet = false, paars = false }) {
       </div>
       {(n.diep || n.rem || n.rust != null || n.hrv != null || n.horloge) && (
         <div style={{ fontSize: '0.62rem', fontWeight: 700, color: 'rgba(255,255,255,0.45)', marginTop: 1 }}>
-          {[
-            n.horloge ? 'horloge' : null,
-            n.diep ? `diep ${uurTekst(Math.round((n.diep / 60) * 10) / 10)}` : null,
-            n.rem ? `REM ${uurTekst(Math.round((n.rem / 60) * 10) / 10)}` : null,
-            n.rust != null ? `rust-HR ${Math.round(n.rust)}` : null,
-            n.hrv != null ? `HRV ${Math.round(n.hrv)} ms` : null,
-          ].filter(Boolean).join(' · ')}
+          {delen.map((d, i) => <span key={i}>{i > 0 && ' · '}{d}</span>)}
         </div>
       )}
       {n.tekst && (
