@@ -94,6 +94,7 @@ export default function TrainingWeekInzicht({ client, db, isMobile, workouts = [
   const [stappenDoel, setStappenDoel] = useState(STANDAARD_DOEL)
   const [gewicht, setGewicht] = useState({}) // { 'YYYY-MM-DD': kg } — de weging van die dag
   const [cijfer, setCijfer] = useState({}) // { 'YYYY-MM-DD': cijfer dat de klant de workout gaf }
+  const [duurDag, setDuurDag] = useState({}) // { 'YYYY-MM-DD': 'lang' | 'goed' | 'kort' } (30 nov 2026)
   const [signalen, setSignalen] = useState({}) // { 'YYYY-MM-DD': [{ tekst, erg }] } — waar de coach naar moet kijken
   const [slaap, setSlaap] = useState({}) // { 'YYYY-MM-DD': uren } — de nacht die op die dag eindigt
   // Wat de klant bij een nacht schreef, per dag: zichtbaar in de slaapbalk (20 nov 2026, Kersten).
@@ -165,7 +166,7 @@ export default function TrainingWeekInzicht({ client, db, isMobile, workouts = [
         .eq('client_id', clientId).gte('date', weekSleutel).lte('date', sleutel(plusDagen(ma, 6)))
         .order('created_at', { ascending: true })
         .then(r => r, () => ({ data: [] })),
-      db.supabase.from('training_feedback').select('datum, soort, oefening, spiergroep, score, gevoel, opmerking, spierpijn, werkdruk')
+      db.supabase.from('training_feedback').select('datum, soort, oefening, spiergroep, score, gevoel, opmerking, spierpijn, werkdruk, duur')
         .eq('client_id', clientId).gte('datum', weekSleutel).lte('datum', sleutel(plusDagen(ma, 6)))
         .then(r => r, () => ({ data: [] })),
     ]).then(([p, b, st, sl, gw, fb]) => {
@@ -174,6 +175,7 @@ export default function TrainingWeekInzicht({ client, db, isMobile, workouts = [
       setCardioBlokken(prev => ({ ...prev, [weekSleutel]: (b?.data || []).filter(x => !(x.skip_weeks || []).includes(weekSleutel)) }))
       setStappen(prev => ({ ...prev, [weekSleutel]: st || [] }))
       setCijfer(prev => ({ ...prev, ...Object.fromEntries((fb?.data || []).filter(r => r.soort === 'workout' && r.score != null).map(r => [String(r.datum).slice(0, 10), Number(r.score)])) }))
+      setDuurDag(prev => ({ ...prev, ...Object.fromEntries((fb?.data || []).filter(r => r.soort === 'workout' && r.duur).map(r => [String(r.datum).slice(0, 10), r.duur])) }))
       // Signalen per dag: laag cijfer, opmerking, slecht herstel, pijn of techniek
       // die brak, te veel werkdruk. `erg` = rood, anders oranje.
       const perDag = {}
@@ -829,6 +831,12 @@ export default function TrainingWeekInzicht({ client, db, isMobile, workouts = [
               {/* Het cijfer dat de klant de workout gaf. */}
               {dag.sessies[0] && cijfer[dag.k] != null && (
                 <span title="Cijfer van de klant voor deze workout" style={{ flexShrink: 0, fontSize: '0.8rem', fontWeight: 900, fontVariantNumeric: 'tabular-nums', color: cijfer[dag.k] >= 7 ? GROEN : cijfer[dag.k] >= 5 ? '#f59e0b' : '#ef4444' }}>{cijfer[dag.k]}/10</span>
+              )}
+              {/* Te lang / precies goed / kan en wil meer. */}
+              {dag.sessies[0] && duurDag[dag.k] && (
+                <span title="Duur van de training volgens de klant" style={{ flexShrink: 0, fontSize: '0.74rem', fontWeight: 900, color: duurDag[dag.k] === 'lang' ? '#ef4444' : duurDag[dag.k] === 'kort' ? GROEN : '#fff' }}>
+                  {duurDag[dag.k] === 'lang' ? 'Te lang' : duurDag[dag.k] === 'kort' ? 'Kan meer' : 'Duur goed'}
+                </span>
               )}
             </span>
             <ChevronRight size={15} strokeWidth={3} color="rgba(255,255,255,0.4)" style={{ flexShrink: 0, transform: dicht ? 'none' : 'rotate(90deg)', transition: 'transform 0.2s ease' }} />
