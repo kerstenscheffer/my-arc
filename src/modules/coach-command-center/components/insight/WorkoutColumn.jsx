@@ -187,6 +187,8 @@ export default function WorkoutColumn({ db, workoutData, exerciseProgress = {}, 
   const [view, setView] = useState('sessions')
   const [selectedSession, setSelectedSession] = useState(null)
   const [selectedExercise, setSelectedExercise] = useState(null)
+  // Logs-venster in de builder: 'sessies' of 'oefeningen' (alle gelogde oefeningen met hun sets per datum, 30 nov 2026).
+  const [lijstSoort, setLijstSoort] = useState('sessies')
   const [swappedExercises, setSwappedExercises] = useState([])
   const [krachtOpen, setKrachtOpen] = useState(false)
   // Spiergroep per oefening uit het plan, om herstelantwoorden bij de juiste kaart te zetten.
@@ -580,8 +582,22 @@ export default function WorkoutColumn({ db, workoutData, exerciseProgress = {}, 
             }}
           />
           </>}
-          {alleenSessies && workouts.length > 0 && <div style={{ ...SECTIEKOP, paddingTop: '0.6rem' }}>Sessies</div>}
-          {!alleenSessies ? null : workouts.length > 0 ? workouts.slice(0, 60).map((w, idx) => {
+          {alleenSessies && workouts.length > 0 && (
+            <div style={{ display: 'flex', gap: 6, padding: '0.6rem 0.9rem 0.5rem' }}>
+              {[['sessies', 'Sessies'], ['oefeningen', 'Oefeningen']].map(([id, label]) => (
+                <button key={id} onClick={() => setLijstSoort(id)} style={{
+                  flex: 1, height: 34, borderRadius: 10, fontFamily: 'inherit', fontSize: '0.84rem', fontWeight: 900, cursor: 'pointer',
+                  background: lijstSoort === id ? '#fff' : 'rgba(255,255,255,0.06)', color: lijstSoort === id ? '#0a0a0a' : '#fff',
+                  border: `1px solid ${lijstSoort === id ? '#fff' : 'rgba(255,255,255,0.12)'}`, touchAction: 'manipulation',
+                }}>{label}</button>
+              ))}
+            </div>
+          )}
+          {alleenSessies && lijstSoort === 'oefeningen' && (
+            <AlleOefeningen db={db} isMobile={isMobile} exerciseProgress={exerciseProgress}
+              onKies={(naam) => { setSelectedSession(null); setSelectedExercise(naam); setView('progress') }} />
+          )}
+          {!alleenSessies || lijstSoort !== 'sessies' ? null : workouts.length > 0 ? workouts.slice(0, 60).map((w, idx) => {
             const parsed = parseSessionNote(w.notes)
             const feelingCfg = parsed.feeling ? FEELINGS_MAP[parsed.feeling] : null
             const FeelingIcon = feelingCfg?.icon
@@ -947,30 +963,7 @@ function SessieOefeningen({ db, isMobile, selectedSession, exs, onBack, onKies, 
                   .filter(e => e.sessionId !== selectedSession.id && String(e.date || '').slice(0, 10) <= dezeDag && e.sets?.length > 0)
                   .sort((a, b) => new Date(b.date) - new Date(a.date)).slice(0, 11)
                 const kolommen = [{ ...ex, date: selectedSession.workout_date, nu: true }, ...eerder]
-                const rijen = Math.max(...kolommen.map(k => k.sets.length))
-                const kg = (n) => String(Math.round((Number(n) || 0) * 10) / 10).replace('.', ',')
-                const datum = (d) => { const x = new Date(`${String(d || '').slice(0, 10)}T00:00:00`); return Number.isNaN(x.getTime()) ? '' : x.toLocaleDateString('nl-NL', { day: 'numeric', month: 'short' }).replace('.', '') }
-                const KOL = 66, LABEL = 20
-                return (
-                  <div style={{ flexShrink: 0, alignSelf: 'center', display: 'flex', width: LABEL + KOL * Math.min(4, kolommen.length), margin: '0.35rem 0.4rem 0.35rem 0', fontSize: '0.66rem', fontWeight: 800, lineHeight: 1.4, fontVariantNumeric: 'tabular-nums' }}>
-                    <div style={{ width: LABEL, flexShrink: 0 }}>
-                      <div style={{ fontSize: '0.56rem' }}>&nbsp;</div>
-                      {Array.from({ length: rijen }, (_, ri) => <div key={ri} style={{ fontSize: '0.54rem', fontWeight: 900, color: 'rgba(255,255,255,0.35)', lineHeight: `${0.66 * 1.4}rem` }}>S{ri + 1}</div>)}
-                    </div>
-                    <div className="ci-sets-baan" style={{ flex: 1, minWidth: 0, display: 'flex', overflowX: 'auto', scrollSnapType: 'x mandatory', scrollbarWidth: 'none', msOverflowStyle: 'none' }}>
-                      <style>{'.ci-sets-baan::-webkit-scrollbar{display:none}'}</style>
-                      {kolommen.map((k, ki) => (
-                        <div key={ki} style={{ flex: `0 0 ${KOL}px`, scrollSnapAlign: 'start', whiteSpace: 'nowrap', color: k.nu ? '#fff' : 'rgba(255,255,255,0.45)' }}>
-                          <div style={{ fontSize: '0.56rem', fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.06em', color: k.nu ? '#fff' : 'rgba(255,255,255,0.4)' }}>{datum(k.date)}</div>
-                          {Array.from({ length: rijen }, (_, ri) => {
-                            const st = k.sets[ri]
-                            return <div key={ri}>{st ? <>{kg(st.weight)}<span style={{ fontSize: '0.8em', opacity: 0.6 }}>kg</span>×{st.reps || 0}</> : <span style={{ opacity: 0.4 }}>–</span>}</div>
-                          })}
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )
+                return <SetsTabel kolommen={kolommen} />
               })()}
               {/* Rechts: beste gewicht als vaste waarde, en de knop naar de progressie. */}
               <button
@@ -997,6 +990,74 @@ function SessieOefeningen({ db, isMobile, selectedSession, exs, onBack, onKies, 
       </div>
     )
   }
+}
+
+
+// Sets per datum, nieuwste links, vier datums in beeld en de rest door te
+// schuiven. `vol`: over de hele breedte (lijst Oefeningen in het logs-venster).
+function SetsTabel({ kolommen, vol = false }) {
+  const rijen = Math.max(...kolommen.map(k => k.sets.length))
+  const kg = (n) => String(Math.round((Number(n) || 0) * 10) / 10).replace('.', ',')
+  const datum = (d) => { const x = new Date(`${String(d || '').slice(0, 10)}T00:00:00`); return Number.isNaN(x.getTime()) ? '' : x.toLocaleDateString('nl-NL', { day: 'numeric', month: 'short' }).replace('.', '') }
+  const KOL = 66, LABEL = 20
+  return (
+    <div style={{ flexShrink: 0, alignSelf: vol ? 'stretch' : 'center', display: 'flex', width: vol ? '100%' : LABEL + KOL * Math.min(4, kolommen.length), margin: vol ? '0.3rem 0 0' : '0.35rem 0.4rem 0.35rem 0', fontSize: '0.66rem', fontWeight: 800, lineHeight: 1.4, fontVariantNumeric: 'tabular-nums' }}>
+      <div style={{ width: LABEL, flexShrink: 0 }}>
+        <div style={{ fontSize: '0.56rem' }}>&nbsp;</div>
+        {Array.from({ length: rijen }, (_, ri) => <div key={ri} style={{ fontSize: '0.54rem', fontWeight: 900, color: 'rgba(255,255,255,0.35)', lineHeight: `${0.66 * 1.4}rem` }}>S{ri + 1}</div>)}
+      </div>
+      <div className="ci-sets-baan" style={{ flex: 1, minWidth: 0, display: 'flex', overflowX: 'auto', scrollSnapType: 'x mandatory', scrollbarWidth: 'none', msOverflowStyle: 'none' }}>
+        <style>{'.ci-sets-baan::-webkit-scrollbar{display:none}'}</style>
+        {kolommen.map((k, ki) => (
+          <div key={ki} style={{ flex: `0 0 ${KOL}px`, scrollSnapAlign: 'start', whiteSpace: 'nowrap', color: k.nu ? '#fff' : 'rgba(255,255,255,0.45)' }}>
+            <div style={{ fontSize: '0.56rem', fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.06em', color: k.nu ? '#fff' : 'rgba(255,255,255,0.4)' }}>{datum(k.date)}</div>
+            {Array.from({ length: rijen }, (_, ri) => {
+              const st = k.sets[ri]
+              return <div key={ri}>{st ? <>{kg(st.weight)}<span style={{ fontSize: '0.8em', opacity: 0.6 }}>kg</span>×{st.reps || 0}</> : <span style={{ opacity: 0.4 }}>–</span>}</div>
+            })}
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+// Alle gelogde oefeningen onder elkaar, laatst gedaan bovenaan, elk met de
+// sets per datum (SetsTabel). Tik op een kaart = progressie van die oefening.
+function AlleOefeningen({ db, isMobile, exerciseProgress, onKies }) {
+  const lijst = useMemo(() => Object.entries(exerciseProgress || {})
+    .map(([name, entries]) => {
+      const met = (entries || []).filter(e => e.sets?.length > 0).sort((a, b) => new Date(b.date) - new Date(a.date))
+      return { name, kolommen: met.slice(0, 12), laatste: met[0]?.date || null, beste: Math.max(0, ...met.map(e => Number(e.bestWeight) || 0)) }
+    })
+    .filter(o => o.kolommen.length)
+    .sort((a, b) => new Date(b.laatste) - new Date(a.laatste) || a.name.localeCompare(b.name)), [exerciseProgress])
+  const fotoVan = useOefeningFotos(db, lijst.map(o => o.name))
+  if (!lijst.length) return <div style={{ padding: '2rem 1rem', textAlign: 'center', color: 'rgba(255,255,255,0.45)', fontSize: '0.82rem', fontWeight: 700 }}>Nog geen oefeningen gelogd</div>
+  const foto = isMobile ? 52 : 60
+  return lijst.map(o => (
+    <button key={o.name} onClick={() => onKies(o.name)} style={{
+      ...KAART, display: 'flex', alignItems: 'stretch', width: 'calc(100% - 1.8rem)', padding: 0, textAlign: 'left',
+      cursor: 'pointer', fontFamily: 'inherit', color: '#fff', touchAction: 'manipulation', WebkitTapHighlightColor: 'transparent',
+    }}>
+      <div style={{ width: foto, flexShrink: 0, position: 'relative', overflow: 'hidden' }}>
+        <div style={{ position: 'absolute', inset: 0, backgroundImage: fotoVan(o.name), backgroundSize: 'cover', backgroundPosition: 'center', opacity: 0.6 }} />
+        <div style={{ position: 'absolute', inset: 0, background: 'rgba(0,0,0,0.35)' }} />
+      </div>
+      <div style={{ flex: 1, minWidth: 0, padding: '0.45rem 0.7rem 0.5rem' }}>
+        <div style={{ display: 'flex', alignItems: 'baseline', gap: 6 }}>
+          <span style={{ flex: 1, minWidth: 0, fontSize: '0.92rem', fontWeight: 900, letterSpacing: '-0.015em', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{o.name}</span>
+          {o.beste > 0 && (
+            <span style={{ flexShrink: 0, fontSize: '0.88rem', fontWeight: 900, fontVariantNumeric: 'tabular-nums' }}>
+              {String(o.beste).replace('.', ',')}<span style={{ fontSize: '0.6rem', fontWeight: 700, color: 'rgba(255,255,255,0.4)' }}>kg</span>
+            </span>
+          )}
+          <TrendingUp size={13} color="rgba(255,255,255,0.55)" strokeWidth={2.4} style={{ flexShrink: 0, alignSelf: 'center' }} />
+        </div>
+        <SetsTabel vol kolommen={o.kolommen.map((k, i) => ({ ...k, nu: i === 0 }))} />
+      </div>
+    </button>
+  ))
 }
 
 function ProgressView({ db, client, isMobile, selectedExercise, entries, onBack }) {
