@@ -19,7 +19,8 @@
 // client_gezondheid_dagen. Die tonen we erbij.
 
 import { useCallback, useEffect, useState } from 'react'
-import { Moon, ChevronDown } from 'lucide-react'
+import { Moon, ChevronDown, Lightbulb } from 'lucide-react'
+import { slaapAdvies } from './slaapAdvies.js'
 
 const NACHTEN = 14
 
@@ -149,6 +150,7 @@ export default function SlaapInsight({ db, client, isMobile, startNacht = null, 
   const gemHrv = gem(nachten.map(n => n.hrv).filter(v => v != null))
   const viaHorloge = gelogd.filter(n => n.horloge).length
   const zwak = 'rgba(255,255,255,0.4)'
+  const advies = slaapAdvies(nachten, { gemRust, gemHrv })
 
   return (
     <div style={{
@@ -191,6 +193,23 @@ export default function SlaapInsight({ db, client, isMobile, startNacht = null, 
           )}
         </div>
       </div>
+
+      {/* Wat ik zou doen: vaste regels op deze 14 nachten (slaapAdvies.js). */}
+      {advies.length > 0 && (
+        <div style={{ marginTop: '0.6rem', padding: '0.6rem 0.75rem', borderRadius: 10, background: 'rgba(16,185,129,0.08)', border: '1px solid rgba(16,185,129,0.25)' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: '0.8rem', fontWeight: 900, color: '#fff' }}>
+            <Lightbulb size={15} color="#10b981" strokeWidth={2.6} /> Wat ik zou doen
+          </div>
+          {advies.map((a, i) => (
+            <div key={i} style={{ marginTop: 6 }}>
+              <div style={{ fontSize: '0.8rem', fontWeight: 900, color: '#fff', lineHeight: 1.35 }}>
+                <span style={{ color: '#10b981' }}>{i + 1}.</span> {a.wat}
+              </div>
+              <div style={{ fontSize: '0.7rem', fontWeight: 700, color: 'rgba(255,255,255,0.6)', lineHeight: 1.4, marginTop: 1 }}>{a.waarom}</div>
+            </div>
+          ))}
+        </div>
+      )}
 
       {/* Hoogte is hoeveel uur, kleur is hoe het voelde. Acht uur slecht slapen
           is een hoge rode balk — precies wat je wilt zien. */}
