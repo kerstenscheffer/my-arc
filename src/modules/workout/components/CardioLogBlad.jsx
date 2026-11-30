@@ -10,6 +10,7 @@ import { metVan, INTENSITEIT } from '../cardioKcal'
 import { createPortal } from '../../../client/paginaPortal'
 import { X, Check, ChevronLeft, Watch } from 'lucide-react'
 import { meldFout, foutContext } from '../../../ui/PaginaVangnet'
+import TypGetal from './TypGetal'
 
 // Toetsenbord dicht en de pagina terug waar hij stond. iOS schuift de pagina
 // op als je in het horloge-veld tikt; verdwijnt dat veld (volgende stap,
@@ -66,12 +67,12 @@ function CardioLogBladInhoud({ open, soort, minutenGepland, afstandGepland = nul
   const setStap = (s) => { naarStap(); setStapRuw(s) }
   const [minuten, setMinuten] = useState(30)
   const [intensiteit, setIntensiteit] = useState('gemiddeld')
-  const [afstand, setAfstand] = useState('')
+  const [km, setKm] = useState(0) // 0 = niet opgegeven
   const [horloge, setHorloge] = useState('')
   const [bezig, setBezig] = useState(false)
   useEffect(() => {
     if (!open) return
-    setStapRuw(1); setMinuten(Number(minutenGepland) || 30); setIntensiteit('gemiddeld'); setAfstand(Number(afstandGepland) > 0 ? String(afstandGepland).replace('.', ',') : ''); setHorloge(''); setBezig(false)
+    setStapRuw(1); setMinuten(Number(minutenGepland) || 30); setIntensiteit('gemiddeld'); setKm(Number(afstandGepland) > 0 ? Number(afstandGepland) : 0); setHorloge(''); setBezig(false)
   }, [open, minutenGepland, afstandGepland, soort])
   if (!open) return null
 
@@ -81,6 +82,9 @@ function CardioLogBladInhoud({ open, soort, minutenGepland, afstandGepland = nul
   const kcal = Number.isFinite(horlogeKcal) && horlogeKcal > 0 ? horlogeKcal : schatting
   const bron = Number.isFinite(horlogeKcal) && horlogeKcal > 0 ? 'horloge' : 'schatting'
 
+  // Tempo per km uit duur en afstand: "6:00" (zelfde som als bij inplannen).
+  const tempo = km > 0 ? (() => { const sec = Math.round((minuten * 60) / km); return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}` })() : null
+  const metAfstand = METAFSTAND.test(soort || '')
   const groot = { fontSize: isMobile ? '2.6rem' : '3rem', fontWeight: 900, color: '#fff', lineHeight: 1, letterSpacing: '-0.04em', fontVariantNumeric: 'tabular-nums' }
   const knop = {
     width: 56, height: 56, borderRadius: 16, display: 'flex', alignItems: 'center', justifyContent: 'center',
@@ -106,7 +110,7 @@ function CardioLogBladInhoud({ open, soort, minutenGepland, afstandGepland = nul
     try {
       await onLog({
         cardio_type: soort, duration_minutes: minuten,
-        distance_km: afstand ? parseFloat(String(afstand).replace(',', '.')) : null,
+        distance_km: km > 0 ? km : null,
         intensity: intensiteit, calories: kcal, calories_source: bron,
       })
     } catch (err) {
@@ -134,18 +138,46 @@ function CardioLogBladInhoud({ open, soort, minutenGepland, afstandGepland = nul
 
         {stap === 1 && (
           <>
-            <div style={{ fontSize: '0.95rem', fontWeight: 900, color: '#fff', textAlign: 'center', marginBottom: 14 }}>Hoe lang heb je {werkwoord(soort)}?</div>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 18, marginBottom: 18 }}>
-              <button onClick={() => setMinuten(m => Math.max(5, m - 5))} aria-label="5 minuten minder" style={knop}>−</button>
-              <div style={{ textAlign: 'center', minWidth: 110 }}>
-                <div style={groot}>{minuten}</div>
-                <div style={{ fontSize: '0.7rem', fontWeight: 800, color: 'rgba(255,255,255,0.45)', marginTop: 4 }}>minuten{minutenGepland ? ` · gepland ${minutenGepland}` : ''}</div>
-              </div>
-              <button onClick={() => setMinuten(m => m + 5)} aria-label="5 minuten meer" style={knop}>+</button>
-            </div>
-            {METAFSTAND.test(soort || '') && (
-              <div style={{ marginBottom: 16 }}>
-                <input inputMode="decimal" value={afstand} onChange={e => setAfstand(e.target.value)} placeholder="Afstand in km (mag leeg)" style={veld} />
+            <div style={{ fontSize: '0.95rem', fontWeight: 900, color: '#fff', textAlign: 'center', marginBottom: 14 }}>{metAfstand ? `Hoe lang en hoe ver heb je ${werkwoord(soort)}?` : `Hoe lang heb je ${werkwoord(soort)}?`}</div>
+            {metAfstand ? (() => {
+              // Zelfde vorm als run inplannen (TrainingToevoegen): minuten, km en
+              // tempo naast elkaar, getallen aantikken om te typen (30 nov 2026).
+              const kaal = { width: 34, height: 44, padding: 0, background: 'transparent', border: 'none', color: '#fff', fontFamily: 'inherit', fontSize: '1.5rem', fontWeight: 900, lineHeight: 1, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', touchAction: 'manipulation', WebkitTapHighlightColor: 'transparent' }
+              const getal = { fontSize: '1.9rem', fontWeight: 900, color: '#fff', lineHeight: 1, letterSpacing: '-0.04em', fontVariantNumeric: 'tabular-nums', minWidth: 44, textAlign: 'center' }
+              const onder = { fontSize: '0.62rem', fontWeight: 900, color: 'rgba(255,255,255,0.5)', textTransform: 'uppercase', letterSpacing: '0.08em', textAlign: 'center', marginTop: 2 }
+              const kol = { flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', alignItems: 'center' }
+              return (
+                <div style={{ display: 'flex', alignItems: 'flex-start', gap: 4, marginBottom: 18 }}>
+                  <div style={kol}>
+                    <div style={{ display: 'flex', alignItems: 'center' }}>
+                      <button onClick={() => setMinuten(m => Math.max(5, m - 5))} aria-label="5 minuten minder" style={kaal}>−</button>
+                      <TypGetal waarde={minuten} onZet={n => setMinuten(Math.max(1, Math.min(600, Math.round(n))))} stijl={getal} label="Minuten" />
+                      <button onClick={() => setMinuten(m => m + 5)} aria-label="5 minuten meer" style={kaal}>+</button>
+                    </div>
+                    <div style={onder}>minuten</div>
+                  </div>
+                  <div style={kol}>
+                    <div style={{ display: 'flex', alignItems: 'center' }}>
+                      <button onClick={() => setKm(k => Math.max(0, Math.round((k - 0.5) * 2) / 2))} aria-label="Halve kilometer minder" style={kaal}>−</button>
+                      <TypGetal waarde={km} onZet={n => setKm(Math.max(0, Math.min(300, Math.round(n * 100) / 100)))} decimaal leeg="–" stijl={{ ...getal, color: km > 0 ? '#fff' : 'rgba(255,255,255,0.35)' }} label="Kilometers" />
+                      <button onClick={() => setKm(k => Math.round((k + 0.5) * 2) / 2)} aria-label="Halve kilometer meer" style={kaal}>+</button>
+                    </div>
+                    <div style={onder}>km</div>
+                  </div>
+                  <div style={kol}>
+                    <span style={{ ...getal, height: 44, display: 'flex', alignItems: 'center', justifyContent: 'center', color: tempo ? '#fff' : 'rgba(255,255,255,0.35)' }}>{tempo || '–'}</span>
+                    <div style={onder}>tempo /km</div>
+                  </div>
+                </div>
+              )
+            })() : (
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 18, marginBottom: 18 }}>
+                <button onClick={() => setMinuten(m => Math.max(5, m - 5))} aria-label="5 minuten minder" style={knop}>−</button>
+                <div style={{ textAlign: 'center', minWidth: 110 }}>
+                  <div style={groot}>{minuten}</div>
+                  <div style={{ fontSize: '0.7rem', fontWeight: 800, color: 'rgba(255,255,255,0.45)', marginTop: 4 }}>minuten{minutenGepland ? ` · gepland ${minutenGepland}` : ''}</div>
+                </div>
+                <button onClick={() => setMinuten(m => m + 5)} aria-label="5 minuten meer" style={knop}>+</button>
               </div>
             )}
             <button onClick={() => setStap(2)} style={primair}>Volgende</button>
@@ -200,7 +232,7 @@ function CardioLogBladInhoud({ open, soort, minutenGepland, afstandGepland = nul
                 </div>
               ))}
             </div>
-            {afstand && <div style={{ fontSize: '0.74rem', fontWeight: 700, color: 'rgba(255,255,255,0.5)', textAlign: 'center', marginBottom: 10 }}>{afstand} km</div>}
+            {km > 0 && <div style={{ fontSize: '0.74rem', fontWeight: 700, color: 'rgba(255,255,255,0.5)', textAlign: 'center', marginBottom: 10 }}>{String(km).replace('.', ',')} km{tempo ? ` · ${tempo} /km` : ''}</div>}
             <div style={{ fontSize: '0.66rem', fontWeight: 700, color: 'rgba(255,255,255,0.4)', textAlign: 'center', marginBottom: 16, lineHeight: 1.4 }}>
               {bron === 'horloge' ? 'Het getal van je horloge wordt bewaard; de schatting was ' + nl(schatting) + '.' : 'Een schatting op basis van sport, zwaarte en gewicht. Heb je een horloge, vul die kcal in bij de vorige stap.'}
             </div>
