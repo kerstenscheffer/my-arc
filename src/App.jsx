@@ -52,6 +52,7 @@ const SixteenWeekCheckout = lazy(() => import('./pages/SixteenWeekCheckout'))
 const SixteenWeekMonthlyCheckout = lazy(() => import('./pages/SixteenWeekMonthlyCheckout'))
 const MonthlySubscriptionCheckout = lazy(() => import('./pages/MonthlySubscriptionCheckout'))
 const MaandCheckout = lazy(() => import('./pages/MaandCheckout'))
+const ZesMaandenCheckout = lazy(() => import('./pages/ZesMaandenCheckout'))
 const SixMonthSubscriptionCheckout = lazy(() => import('./pages/SixMonthSubscriptionCheckout'))
 const PaymentSuccessRedirect = lazy(() => import('./pages/PaymentSuccessRedirect'))
 const Homepage = lazy(() => import('./pages/Homepage'))
@@ -398,6 +399,11 @@ function App() {
 
   if (currentPath === '/maand-checkout') {
     return <MaandCheckout />
+  }
+
+  // 6 maanden, eenmalig €594 (30 nov 2026). Na betalen door naar /myintake.
+  if (currentPath === '/6-maanden-checkout' || currentPath === '/6maanden-checkout') {
+    return <ZesMaandenCheckout />
   }
 
   if (currentPath === '/6month-checkout') {
