@@ -25,7 +25,9 @@ const fmtDate = (d) => {
   catch { return d }
 }
 
-export default function PhotoCompareModal({ db, client, isMobile, onClose }) {
+// zIndex: de modal gaat via een portal naar <body>, dus een wrapper eromheen telt
+// niet; wie hem boven een hoger venster nodig heeft, geeft het hier mee.
+export default function PhotoCompareModal({ db, client, isMobile, onClose, zIndex = 10600 }) {
   const m = isMobile
   const [photos, setPhotos] = useState(null) // null = laden
   const [angle, setAngle] = useState(null)
@@ -344,7 +346,7 @@ export default function PhotoCompareModal({ db, client, isMobile, onClose }) {
   })
 
   return createPortal(
-    <div onClick={onClose} style={{ position: 'fixed', inset: 0, zIndex: 10600, background: 'rgba(0,0,0,0.95)', display: 'flex', flexDirection: 'column' }}>
+    <div onClick={onClose} style={{ position: 'fixed', inset: 0, zIndex, background: 'rgba(0,0,0,0.95)', display: 'flex', flexDirection: 'column' }}>
       <div onClick={e => e.stopPropagation()} style={{ display: 'flex', flexDirection: 'column', height: '100%', maxWidth: 760, width: '100%', margin: '0 auto', background: '#0a0a0a' }}>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: m ? 'calc(0.75rem + env(safe-area-inset-top, 0px)) 0.9rem 0.75rem' : '0.9rem 1.25rem', flexShrink: 0 }}>

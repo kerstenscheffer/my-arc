@@ -758,7 +758,7 @@ export default function ClientInsightModal({ isOpen, onClose, client, isMobile, 
       {showCompare && (
         // Wrapper zet vergelijken boven het Gewicht-venster (zIndex 11000).
         <div style={{ position: 'relative', zIndex: 11600 }}>
-          <PhotoCompareModal db={db} client={effectiveClient} isMobile={isMobile} onClose={() => setShowCompare(false)} />
+          <PhotoCompareModal db={db} client={effectiveClient} isMobile={isMobile} zIndex={11600} onClose={() => setShowCompare(false)} />
         </div>
       )}
 
