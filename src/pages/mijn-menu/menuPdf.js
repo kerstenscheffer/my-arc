@@ -196,8 +196,13 @@ export async function maakMenuPdf({ voornaam, doel, cijfers, week, aantal }) {
     d.maaltijden.forEach((g, k) => {
       const x = kolomX[0] + k * kolomW
       if (g.leeg) return
-      font('Source', 'bold', 8.3); kleur(WIT)
-      doc.text(doc.splitTextToSize(g.naam, kolomW - 4).slice(0, 3), x, y + 7, { lineHeightFactor: 1.25 })
+      // Foto links in het vak, naam ernaast (1 dec 2026, Kersten: foto's terug
+      // in het weekoverzicht). Bij 4 maaltijden een kleinere foto en letter.
+      const f = momenten.length > 3 ? 12 : 16
+      fotoVak(g, x, y + 4, f)
+      const tx = x + f + 2.5
+      font('Source', 'bold', momenten.length > 3 ? 7.3 : 8.3); kleur(WIT)
+      doc.text(doc.splitTextToSize(g.naam, kolomW - f - 5).slice(0, momenten.length > 3 ? 4 : 3), tx, y + 7, { lineHeightFactor: 1.2 })
       font('Source', 'bold', 7); doc.setTextColor(...MACRO.kcal.rgb); doc.text(`${g.kcal} kcal`, x, y + rijH - 6)
       const kw2 = doc.getTextWidth(`${g.kcal} kcal  `); doc.setTextColor(...MACRO.eiwit.rgb); doc.text(`${g.eiwit} g eiwit`, x + kw2, y + rijH - 6)
     })
