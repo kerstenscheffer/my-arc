@@ -62,6 +62,11 @@
 //   node scripts/pa-db.mjs tijd-regel '{"patroon","categorie"}'   indeling bijsturen (app, domein, #tab of titel bevat patroon); werkt terug in de tijd
 //   node scripts/pa-db.mjs tijd-regel-weg "patroon"
 //   node scripts/pa-db.mjs bijlage <storage-pad>      chatbijlage → ~/Downloads/Business OS bijlagen/, print lokaal pad
+//   node scripts/pa-db.mjs loopplan '{"client_id","bijlage":"<storage-pad van de pdf>","titel","doel"?,"start_datum"?: "YYYY-MM-DD",
+//     "weken":[{"week":1,"fase":"Fase 1 · Basis","notitie"?,"runs":[{"naam":"Run 1 · kort","afstand_km":4.5,"intensiteit":"70%","uitleg":"Pittig, korte zinnen lukken","meetstaf"?}]}],
+//     "gevoel":[{"pct":"70%","titel":"Pittig","tekst"}],"meetstaven":[{"week":3,"titel","tekst"}],"regels":[{"titel","tekst"}]}'
+//     hardloopplan in de app van de klant (workoutpagina); vorig plan gaat uit. Skill: Hardloopplan.
+//   node scripts/pa-db.mjs loopplan-uit "<id>"       hardloopplan bij de klant weghalen
 //
 //   node scripts/pa-db.mjs wijziging-test            test van de bewaakte lijst + Ongedaan maken (eigen testrij, ruimt zichzelf op)
 //
@@ -262,6 +267,49 @@ if (cmd === 'lees') {
     } catch { /* dan alleen het origineel */ }
   }
   uit({ ok: true, pad: lokaal, bytes: data.size, ...(leesbaar.length ? { leesbaar } : {}) })
+} else if (cmd === 'loopplan') {
+  // Hardloopplan (PDF uit de chat) in de app van een klant zetten (1 dec 2026).
+  // Kopieert de bijlage naar de vaste bucket loopplannen (chatbijlagen gaan na
+  // 7 dagen weg), zet eerdere plannen van die klant op niet-actief en schrijft
+  // de structuur in client_loopplannen. De klant ziet het op de workoutpagina.
+  let inv
+  try { inv = JSON.parse(arg) } catch { uit({ fout: 'Geen geldige JSON.' }); process.exit(1) }
+  const { client_id, bijlage, titel, doel = null, gevoel = [], meetstaven = [], regels = [] } = inv || {}
+  const weken = Array.isArray(inv?.weken) ? inv.weken : []
+  const fout = !client_id ? 'client_id ontbreekt'
+    : !titel ? 'titel ontbreekt'
+    : !weken.length ? 'weken ontbreekt'
+    : weken.some(w => !Number.isInteger(w?.week) || !Array.isArray(w?.runs) || w.runs.some(r => !r?.naam)) ? 'elke week heeft week (getal) en runs [{naam, afstand_km?, intensiteit?, uitleg?, meetstaf?}]'
+    : null
+  if (fout) { uit({ fout }); process.exit(1) }
+  const { data: klant } = await sb.from('clients').select('id, first_name, last_name').eq('id', client_id).maybeSingle()
+  if (!klant) { uit({ fout: 'Klant niet gevonden.' }); process.exit(1) }
+  // Start = maandag van de opgegeven datum (standaard deze week).
+  const d = inv.start_datum ? new Date(`${inv.start_datum}T12:00:00`) : new Date()
+  if (Number.isNaN(d.getTime())) { uit({ fout: 'start_datum moet YYYY-MM-DD zijn.' }); process.exit(1) }
+  d.setDate(d.getDate() - ((d.getDay() + 6) % 7))
+  const start = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+  let pdf_pad = null, pdf_naam = null
+  if (bijlage) {
+    const pad = String(bijlage).trim().replace(/^business-os-bijlagen\//, '')
+    if (pad.includes('..')) { uit({ fout: 'Ongeldig bijlagepad.' }); process.exit(1) }
+    const { data: blob, error: dlFout } = await sb.storage.from('business-os-bijlagen').download(pad)
+    if (dlFout) { uit({ fout: `Bijlage ophalen mislukt: ${dlFout.message}` }); process.exit(1) }
+    pdf_naam = path.basename(pad).replace(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}-/i, '') || 'Hardloopplan.pdf'
+    pdf_pad = `${client_id}/${crypto.randomUUID()}.pdf`
+    const { error: upFout } = await sb.storage.from('loopplannen')
+      .upload(pdf_pad, Buffer.from(await blob.arrayBuffer()), { contentType: 'application/pdf' })
+    if (upFout) { uit({ fout: `PDF opslaan mislukt: ${upFout.message}` }); process.exit(1) }
+  }
+  await sb.from('client_loopplannen').update({ actief: false, updated_at: new Date().toISOString() }).eq('client_id', client_id).eq('actief', true)
+  const { data: rij, error } = await sb.from('client_loopplannen').insert({
+    client_id, titel, doel, start_datum: start, weken, gevoel, meetstaven, regels, pdf_pad, pdf_naam,
+  }).select('id').single()
+  uit(error ? { fout: error.message } : { ok: true, id: rij.id, klant: `${klant.first_name || ''} ${klant.last_name || ''}`.trim(), start_datum: start, weken: weken.length, pdf: !!pdf_pad })
+} else if (cmd === 'loopplan-uit') {
+  // Hardloopplan bij de klant weghalen (vlag, geen delete).
+  const { error } = await sb.from('client_loopplannen').update({ actief: false, updated_at: new Date().toISOString() }).eq('id', arg.trim())
+  uit(error ? { fout: error.message } : { ok: true })
 } else if (cmd === 'project-nieuw') {
   // Project: eerst onderzoek (aparte Slim-ronde op de Mac), dan een plan.
   let pr

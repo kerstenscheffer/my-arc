@@ -15,6 +15,7 @@ import WorkoutChallengeSidebar from '../../client/components/WorkoutChallengeSid
 import ChallengeProgressTab from '../challenge-monitor/ChallengeProgressTab'
 import BelangrijkeVideo from '../../client/components/BelangrijkeVideo'
 import CardioLogVanger from './components/CardioLogVanger'
+import LoopplanKaart from './components/LoopplanKaart.jsx'
 import HistorieBlad from './components/HistorieBlad'
 import BladModal from './components/todays-workout/components/BladModal'
 import FadeOnScroll from '../../components/FadeOnScroll'
@@ -248,6 +249,13 @@ export default function WorkoutPlan({ client, schema: schemaProp, db, onFocusCha
       {!workoutOpen && (
         <div style={{ marginTop: isMobile ? '1.75rem' : '2.25rem' }}>
           <BelangrijkeVideo client={client} pagina="workout" isMobile={isMobile} />
+        </div>
+      )}
+
+      {/* Hardloopplan van de coach (alleen als de klant er een heeft). */}
+      {!workoutOpen && (
+        <div style={{ marginTop: isMobile ? '2.5rem' : '3rem' }}>
+          <LoopplanKaart client={client} db={db} isMobile={isMobile} />
         </div>
       )}
 
