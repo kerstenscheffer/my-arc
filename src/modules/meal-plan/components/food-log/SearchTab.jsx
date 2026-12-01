@@ -11,6 +11,7 @@ import { resolveFoodImage } from '../../foodImageFallback'
 import { vulZoekFotos } from './enrichImageFromOFF'
 import useZoekLog from './useZoekLog'
 import { hoeveelheidUitZoekterm } from './hoeveelheidUitZoekterm'
+import { haalEerderGelogd } from './eerderGelogd'
 
 // Relevance score: lower = better.
 // 0  exact match
@@ -67,6 +68,9 @@ export default function SearchTab({ db, onSelect, isMobile, client, onQuickLog, 
   const [fatSecretService] = useState(() => db?.supabase ? new FatSecretService(db.supabase) : null)
   const inputRef = useRef(null)
   const debounceRef = useRef(null)
+  // Eigen logs die op de zoekterm lijken: die komen bovenaan (eerderGelogd.js).
+  const [eerder, setEerder] = useState([])
+  const zoekRef = useRef('')
 
   useEffect(() => {
     setTimeout(() => inputRef.current?.focus(), 200)
@@ -184,6 +188,7 @@ export default function SearchTab({ db, onSelect, isMobile, client, onQuickLog, 
     if (debounceRef.current) clearTimeout(debounceRef.current)
     if (!value || value.length < 2) {
       setResults([])
+      setEerder([])
       setSearched(false)
       return
     }
@@ -201,6 +206,12 @@ export default function SearchTab({ db, onSelect, isMobile, client, onQuickLog, 
   const runSearch = async (invoer) => {
     const { term: query, hoeveelheid } = hoeveelheidUitZoekterm(invoer)
     setSnel(hoeveelheid)
+    zoekRef.current = query
+    setEerder([])
+    if (bron !== 'favorieten' && client?.id) {
+      haalEerderGelogd(db?.supabase, client.id, query)
+        .then(r => { if (zoekRef.current === query) setEerder(r) }, () => {})
+    }
     setLoading(true)
     setSearched(true)
     setOffLoading(false)
@@ -496,7 +507,7 @@ export default function SearchTab({ db, onSelect, isMobile, client, onQuickLog, 
           />
           {searchTerm && (
             <button
-              onClick={() => { zoekLog.sluit('geen_klik'); setSearchTerm(''); setResults([]); setSearched(false) }}
+              onClick={() => { zoekLog.sluit('geen_klik'); setSearchTerm(''); setResults([]); setEerder([]); setSearched(false) }}
               style={{
                 background: 'rgba(255,255,255,0.08)', border: 'none',
                 color: 'rgba(255, 255, 255, 0.6)', cursor: 'pointer',
@@ -531,6 +542,38 @@ export default function SearchTab({ db, onSelect, isMobile, client, onQuickLog, 
               Hoeveelheid: <span style={{ color: '#fff' }}>{snelTekst(snel)}</span>
             </div>
           )}
+          {eerder.length > 0 && (
+            <>
+              <Kopje isMobile={isMobile}>Eerder gelogd</Kopje>
+              {eerder.map((meal, idx) => {
+                const portionTxt = meal.amount && meal.per_unit
+                  ? `${meal.amount}${meal.per_unit === 'gram' ? 'g' : meal.amount === 1 ? ' portie' : ' porties'}`
+                  : ''
+                const item = alsItem(meal)
+                return (
+                  <MealCard
+                    key={`eerder-${meal.id || idx}`}
+                    meal={{
+                      name: meal.meal_name,
+                      image_url: resolveFoodImage({ ...meal, name: meal.meal_name }),
+                      calories: meal.calories, protein: meal.protein,
+                      carbs: meal.carbs, fat: meal.fat,
+                    }}
+                    momentLabel={meal.count > 1 ? `${meal.count}× gelogd` : 'Eerder gelogd'}
+                    tijdLabel={[portionTxt, formatTimeAgo(meal.consumed_at)].filter(Boolean).join(' · ')}
+                    isMobile={isMobile}
+                    onCheck={() => kies(item, idx)}
+                    hoekKnop={<SterKnop aan={isFavoriet(item)} onClick={() => wisselFavoriet(item)} />}
+                    acties={[
+                      ...(onQuickLog ? [{ icon: planModus ? <CalendarPlus size={12} strokeWidth={2.6} /> : <Plus size={11} strokeWidth={3} />, label: planModus ? 'Inplannen' : 'Loggen', onClick: () => handleQuickLog(meal) }] : []),
+                      { icon: <ChevronRight size={11} strokeWidth={2.6} />, label: 'Aanpassen', onClick: () => kies(item, idx) },
+                    ]}
+                  />
+                )
+              })}
+              {results.length > 0 && <Kopje isMobile={isMobile}>Alle resultaten</Kopje>}
+            </>
+          )}
           {results.map((item, idx) => (
             <MealCard
               key={`${item.source}-${item.id}-${idx}`}
@@ -563,7 +606,7 @@ export default function SearchTab({ db, onSelect, isMobile, client, onQuickLog, 
         </div>
       )}
 
-      {!loading && isSearching && results.length === 0 && (
+      {!loading && isSearching && results.length === 0 && eerder.length === 0 && (
         <div style={{
           padding: '2.5rem 1rem', textAlign: 'center',
           color: 'rgba(255, 255, 255, 0.2)', fontSize: '0.75rem'
