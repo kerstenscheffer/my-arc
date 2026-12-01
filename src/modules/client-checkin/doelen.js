@@ -140,10 +140,12 @@ export const gemetenRegel = (d) =>
 //
 // Deels vanaf de helft: drie van de vier trainingen is geen mislukking, één van
 // de vier wel.
-export function voorstelBehaald(doel, gemeten) {
+export function voorstelBehaald(doel, gemeten, weekCijfers = null) {
   if (gemeten == null || !doel?.doel_getal) return null
   const nodig = typeVan(doel.type)?.voorstelDoel?.(doel) ?? doel.doel_getal
   if (gemeten >= nodig) return 'ja'
+  // Week nog bezig: stel geen negatief voor — de klant kan het doel nog halen.
+  if (weekCijfers?.lopend) return null
   if (gemeten >= nodig / 2) return 'deels'
   return 'nee'
 }
@@ -186,7 +188,7 @@ export function bereidTerugkoppelingVoor(vorigeDoelen, weekCijfers) {
       ...d,
       gemeten,
       gemeten_tekst: meetTekst(d, gemeten, weekCijfers),
-      behaald: voorstelBehaald(d, gemeten),
+      behaald: voorstelBehaald(d, gemeten, weekCijfers),
     }
   })
 }

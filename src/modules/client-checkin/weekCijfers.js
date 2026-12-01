@@ -117,6 +117,7 @@ export async function laadWeekCijfers(db, client) {
 
   return {
     periode: { start: isoDag(start), eind: isoDag(eind) },
+    lopend: week.lopend,
     trainingen: {
       gedaan: s.workouts?.geldig ?? null,
       gestart: s.workouts?.sessies ?? null,

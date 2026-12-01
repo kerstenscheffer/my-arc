@@ -18,7 +18,7 @@
 // posts als lijst (klik op een post opent hem in Metricool), nog een klik = alles.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Clapperboard, Image as ImageIcon, CircleDot, Magnet, Youtube, Send, X } from 'lucide-react'
+import { Clapperboard, Image as ImageIcon, CircleDot, Magnet, Youtube, Send, Trophy, X } from 'lucide-react'
 import { colors } from '../../ui/tokens'
 import { CONTENT_SOORTEN, sleutel, soortVanType, dagScore, vakTelling } from './contentStand'
 import { ALLE_STANDEN, standVak, standenVanDag, nietGepostPerDag, kortGetal, openItem, NIET_GEPOST, NIET_GEPOST_KLEUR } from './contentStatusData'
@@ -26,7 +26,7 @@ import { StandLegenda, StandChip } from './contentStatus'
 import { BOTS_KLEUR } from './contentBotsing'
 
 const G = colors.success
-const ICOON = { reel: Clapperboard, foto: ImageIcon, story: CircleDot, magnet: Magnet, youtube: Youtube, outreach: Send }
+const ICOON = { reel: Clapperboard, foto: ImageIcon, story: CircleDot, magnet: Magnet, klantresultaat: Trophy, youtube: Youtube, outreach: Send }
 const WEEKLETTER = ['Z', 'M', 'D', 'W', 'D', 'V', 'Z']
 const KOLOM = 34
 const STAND_H = 54 // rij met per dag het aantal per status
@@ -203,7 +203,12 @@ export default function GinoContent({ dagen, stand, perDag, onKies, isMobile = f
           <div style={{ minWidth: 0 }}>
             <div style={{ fontSize: 13, fontWeight: 900, color: '#fff' }}>Vandaag</div>
             <div style={{ fontSize: 11.5, fontWeight: 700, color: 'rgba(255,255,255,0.55)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-              {CONTENT_SOORTEN.filter(s => !s.week).map(s => `${samen[sleutel(vandaag, s.id)] || 0}/${doelVan(s)} ${s.label.toLowerCase()}`).join(' · ')}
+              {(() => {
+                const postsGedaan = ['reel', 'magnet', 'foto'].reduce((t, id) => t + (samen[sleutel(vandaag, id)] || 0), 0)
+                const postsDoel = 3
+                const rest = CONTENT_SOORTEN.filter(s => !s.week && s.id !== 'reel' && s.id !== 'magnet' && s.id !== 'foto')
+                return [`posts ${postsGedaan}/${postsDoel}`, ...rest.map(s => `${samen[sleutel(vandaag, s.id)] || 0}/${doelVan(s)} ${s.label.toLowerCase()}`)].join(' · ')
+              })()}
             </div>
           </div>
         </div>

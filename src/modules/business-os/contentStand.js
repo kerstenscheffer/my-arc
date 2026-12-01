@@ -14,7 +14,8 @@ export const CONTENT_SOORTEN = [
   { id: 'foto', label: "Foto's", doel: 1 },
   { id: 'story', label: 'Stories', doel: 3 },
   { id: 'magnet', label: 'Magnets', doel: 8 },
-  { id: 'youtube', label: 'YouTube', doel: 1, week: true },
+  { id: 'klantresultaat', label: 'Klantresultaat', doel: 2, week: true },
+  { id: 'youtube', label: 'YouTube', doel: 2, week: true },
   { id: 'outreach', label: 'Outreach', doel: 100, auto: true },
 ]
 

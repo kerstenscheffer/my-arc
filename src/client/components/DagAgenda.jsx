@@ -428,6 +428,28 @@ export default function DagAgenda({
       setSuppGelogd(vorige)
     }
   }
+  // Cardio: een cardio-blok (type='custom', label='Cardio · <soort>') is gedaan
+  // als er minstens één log staat van die soort op deze dag.
+  const cardioSoortVan = (b) => {
+    if (b.type === 'cardio') return String(b.label || b.soort || '').trim().toLowerCase()
+    if (b.type === 'custom') {
+      const m = String(b.label || '').match(/^Cardio\s*·\s*(.+)$/i)
+      return m ? m[1].trim().toLowerCase() : null
+    }
+    return null
+  }
+  const [cardioGedaan, setCardioGedaan] = useState(() => new Set())
+  useEffect(() => {
+    if (!client?.id || !db?.supabase || !slaapDagIso) return
+    let weg = false
+    const laad = () => db.supabase.from('cardio_logs').select('cardio_type').eq('client_id', client.id).eq('logged_date', slaapDagIso)
+      .then(({ data }) => { if (!weg) setCardioGedaan(new Set((data || []).map(r => String(r.cardio_type || '').trim().toLowerCase()))) }, () => {})
+    laad()
+    window.addEventListener('myarc:cardio-changed', laad)
+    return () => { weg = true; window.removeEventListener('myarc:cardio-changed', laad) }
+  }, [client?.id, db, slaapDagIso, versie, terug])
+  const cardioBlokGedaan = (b) => { const s = cardioSoortVan(b); return !!s && cardioGedaan.has(s) }
+
   const wegenVan = (b) => (b.type === 'weging' && slaapDagIso ? {
     kan: slaapDagIso <= toIsoDate(nu),
     gelogd: gewogenOp,
@@ -657,8 +679,7 @@ export default function DagAgenda({
   const sleutelVan = (blok) => blok.sourceId || `type:${String(blok.meta?.slot || '').replace(/\d+$/, '')}`
 
   // ── Dagvoortgang ── Wat er vandaag af te vinken valt en hoeveel daarvan
-  // gedaan is: maaltijden, de nacht (als die voorbij is) en wegen. Een
-  // training kan de agenda nog niet als gedaan herkennen; die telt niet mee.
+  // gedaan is: maaltijden, slaap, wegen, training, supplementen en cardio.
   const voortgang = useMemo(() => {
     let totaal = 0, gedaan = 0
     lijstBlokken.forEach(b => {
@@ -667,10 +688,11 @@ export default function DagAgenda({
       else if (b.type === 'weging') { const w = wegenVan(b); if (w?.kan) { totaal++; if (w.gelogd != null) gedaan++ } }
       else if (b.type === 'training') { totaal++; if (trainingGedaan(b)) gedaan++ }
       else if (b.type === 'supplement' && suppIds(b).length) { totaal++; if (supplementGedaan(b)) gedaan++ }
+      else if (cardioSoortVan(b)) { totaal++; if (cardioBlokGedaan(b)) gedaan++ }
     })
     return { totaal, gedaan, rond: totaal > 0 && gedaan === totaal }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [lijstBlokken, gelogd, slaapLogs, gewogenOp, slaapDagIso, trainingPct, suppGelogd])
+  }, [lijstBlokken, gelogd, slaapLogs, gewogenOp, slaapDagIso, trainingPct, suppGelogd, cardioGedaan])
   // Confetti als je zelf de laatste afvinkt; één keer per dag.
   const [confetti, setConfetti] = useState(0)
   const vorigeRond = useRef(null)
@@ -704,6 +726,7 @@ export default function DagAgenda({
     if (b.type === 'weging') { const w = wegenVan(b); return !!(w?.kan && w.gelogd != null) }
     if (b.type === 'training') return trainingGedaan(b)
     if (b.type === 'supplement') return supplementGedaan(b)
+    if (cardioSoortVan(b)) return cardioBlokGedaan(b)
     return false
   }
   const gedaanBlokken = lijstBlokken.filter(isGedaan)
