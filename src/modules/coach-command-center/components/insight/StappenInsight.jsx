@@ -211,6 +211,7 @@ const REDEN = {
   oude_app: 'Oude app-versie zonder stappenkoppeling; moet de app bijwerken',
   geen_bron: 'Android zonder Health Connect',
   geweigerd: 'Gaf geen toestemming voor stappen',
+  losgekoppeld: 'Koppelde de telefoon zelf los; vult stappen handmatig in',
   geen_data: 'Gekoppeld, maar een week lang nul stappen; meestal toestemming uit',
 }
 

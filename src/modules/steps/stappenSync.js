@@ -38,7 +38,9 @@ export async function syncStappen(db, clientId, { bijOpstart = false } = {}) {
   if (bijOpstart) controleerVerzoek(db, clientId)
 
   try {
-    const n = bijOpstart ? await stappenBijOpstart() : await stappenVanVandaag()
+    // Tussendoor alleen lezen als de koppeling aanstaat: wie zelf loskoppelde
+    // heeft in Health Connect nog wel toestemming, dus lezen zou gewoon lukken.
+    const n = bijOpstart ? await stappenBijOpstart() : (isGekoppeld() ? await stappenVanVandaag() : null)
     // Pas ná het uitlezen: de eerste keer staat hierboven nog het
     // toestemmingsscherm open, en dan zou de status 'geweigerd' zijn.
     if (bijOpstart) meldStappenStatus(db, clientId)
@@ -47,6 +49,14 @@ export async function syncStappen(db, clientId, { bijOpstart = false } = {}) {
     // Niet afwachten; alleen de nieuwe app-build kan dit.
     syncGezondheid(db, clientId, { bijOpstart })
     if (n == null) return null
+    // Vandaag zelf ingevuld? Dan wint dat, net als bij de dagen ervoor.
+    const { data: rijVandaag } = await db.supabase.from('client_step_logs')
+      .select('steps, source').eq('client_id', clientId).eq('date', vandaagIso()).maybeSingle()
+      .then(r => r, () => ({ data: null }))
+    if (rijVandaag?.source === 'handmatig' && rijVandaag.steps > 0) {
+      if (bijOpstart && isGekoppeld()) haalAchterstandIn(db, clientId)
+      return null
+    }
     await StappenService.bewaar(db, clientId, n, { source: 'telefoon', bronnen: laatsteBronnenVandaag() })
     window.dispatchEvent(new CustomEvent(STAPPEN_EVENT, { detail: { steps: n } }))
 

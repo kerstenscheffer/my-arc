@@ -13,7 +13,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { createPortal } from '../../client/paginaPortal'
 import { X, ChevronLeft, ChevronRight, ChevronDown, Pencil, Lightbulb, Footprints, Smartphone, Check } from 'lucide-react'
 import { vandaagIso } from './StappenService'
-import { isGekoppeld } from './telefoonStappen'
+import { isGekoppeld, ontkoppel } from './telefoonStappen'
 import { stappenTips, ALGEMENE_STAPPEN_TIPS } from './stappenTips'
 
 const WEKEN = 8
@@ -332,7 +332,12 @@ export default function StappenInzicht({ db, client, doel, isMobile, bron, onKop
                   const ok = await onKoppel?.()
                   setKoppelen(false)
                   setGekoppeld(!!ok)
-                  if (ok) setVersie(v => v + 1)
+                  if (ok) {
+                    setVersie(v => v + 1)
+                    // Weer aan: de database-blokkade (stappen_telefoon_uit) eraf.
+                    db?.supabase?.from('clients').update({ stappen_telefoon_uit: false }).eq('id', client?.id)
+                      .then(() => {}, () => {})
+                  }
                 }}
                 disabled={gekoppeld || koppelen}
                 style={{
@@ -345,6 +350,23 @@ export default function StappenInzicht({ db, client, doel, isMobile, bron, onKop
               >
                 {gekoppeld ? <Check size={14} strokeWidth={3} /> : <Smartphone size={14} strokeWidth={2.8} />}
                 {koppelen ? 'Bezig…' : gekoppeld ? 'Je telefoon is gekoppeld' : 'Stappen automatisch van je telefoon'}
+              </button>
+            )}
+            {bron && gekoppeld && !koppelen && (
+              <button
+                onClick={() => {
+                  ontkoppel(); setGekoppeld(false)
+                  // Ook in de database, zodat een andere app-versie of toestel niets terugzet.
+                  db?.supabase?.from('clients').update({ stappen_telefoon_uit: true }).eq('id', client?.id)
+                    .then(() => {}, () => {})
+                }}
+                style={{
+                  width: '100%', minHeight: 44, marginTop: 8, borderRadius: 12, background: 'transparent',
+                  border: 'none', color: 'rgba(255,255,255,0.6)', fontSize: '0.8rem', fontWeight: 800,
+                  fontFamily: 'inherit', cursor: 'pointer', touchAction: 'manipulation',
+                }}
+              >
+                Loskoppelen · ik vul mijn stappen zelf in
               </button>
             )}
           </>

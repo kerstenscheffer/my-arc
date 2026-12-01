@@ -94,9 +94,17 @@ export const isGekoppeld = () => {
 
 const onthoud = (ja) => {
   try {
-    if (ja) localStorage.setItem(ONTHOUD_SLEUTEL, 'ja')
+    if (ja) { localStorage.setItem(ONTHOUD_SLEUTEL, 'ja'); localStorage.removeItem(ZELF_LOS_SLEUTEL) }
     else localStorage.removeItem(ONTHOUD_SLEUTEL)
   } catch { /* private mode: dan vraagt hij het de volgende keer opnieuw */ }
+}
+
+// Zelf losgekoppeld (1 dec 2026, Suzanne: telefoon telt hoger dan haar
+// horloge, ze vult liever zelf in). Apart van 'geweigerd', zodat de coach
+// ziet dat het een keuze is en geen vergeten toestemming.
+const ZELF_LOS_SLEUTEL = 'myarc_stappen_zelf_los'
+const isZelfLos = () => {
+  try { return localStorage.getItem(ZELF_LOS_SLEUTEL) === 'ja' } catch { return false }
 }
 
 // De koppeling aanzetten. Geeft het aantal stappen van vandaag terug als het
@@ -118,7 +126,10 @@ export async function koppel() {
   return n
 }
 
-export const ontkoppel = () => onthoud(false)
+export const ontkoppel = () => {
+  onthoud(false)
+  try { localStorage.setItem(ZELF_LOS_SLEUTEL, 'ja') } catch { /* private mode */ }
+}
 
 // Hebben we het ooit gevraagd? Zonder dit zou een klant die nee zei bij elke
 // start opnieuw een (lege) ronde langs HealthKit maken.
@@ -326,6 +337,7 @@ export async function stappenVanVandaag() {
 //               geen native code mee, alleen een store-update helpt
 //   geen_bron — Android zonder Health Connect
 //   geweigerd — toestemming gevraagd, geen koppeling
+//   losgekoppeld — klant koppelde zelf los en vult handmatig in
 //   geen_data — gekoppeld maar een hele week nul stappen; op iOS is dat
 //               meestal een stille weigering (HealthKit zegt het niet)
 //   gekoppeld — er komen stappen binnen
@@ -343,7 +355,7 @@ export async function stappenStatus() {
     const tekst = String(e?.message || e || '').toLowerCase()
     return tekst.includes('not implemented') || tekst.includes('unimplemented') ? 'oude_app' : 'geen_bron'
   }
-  if (!isGekoppeld()) return 'geweigerd'
+  if (!isGekoppeld()) return isZelfLos() ? 'losgekoppeld' : 'geweigerd'
   const dagen = await stappenPerDag(7)
   if (dagen == null) return 'geweigerd'
   return dagen.some(d => d.steps > 0) ? 'gekoppeld' : 'geen_data'
