@@ -271,6 +271,8 @@ Deno.serve(async (req) => {
     const mijnTools = isEigenaar ? TOOLS : LID_TOOLS
 
     const body = await req.json().catch(() => ({}))
+    // Modelkeuze in Business OS (1 dec 2026): alleen de eigenaar kan Opus kiezen.
+    const gekozenModel = isEigenaar && body.model === 'opus' ? 'claude-opus-5-5' : MODEL
     // Een gebruikersbericht mag een screenshot hebben: { afbeelding: { media_type,
     // data (base64) } }. Die gaat als image-blok + text-blok naar Anthropic.
     // Berichten met alleen tekst (de oude vorm) blijven een gewone string.
@@ -335,7 +337,7 @@ Deno.serve(async (req) => {
           'anthropic-version': '2023-06-01',
           'content-type': 'application/json',
         },
-        body: JSON.stringify({ model: MODEL, max_tokens: 6000, system: systeem, tools: mijnTools, messages: metBewaarpunt(messages) }),
+        body: JSON.stringify({ model: gekozenModel, max_tokens: 6000, system: systeem, tools: mijnTools, messages: metBewaarpunt(messages) }),
         signal: AbortSignal.timeout(90000),
       })
       const data = await r.json().catch(() => null)

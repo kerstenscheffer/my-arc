@@ -204,6 +204,16 @@ const CHAT_VERBODEN = ['Edit', 'Write', 'NotebookEdit', ...GEHEIMEN_NIET_LEZEN]
 // per bericht, gemeten 30 okt). De cwd blijft, dus Read/Grep en pa-db werken;
 // CLAUDE.md lezen kan de chat nog zelf met Read.
 const CHAT_MODEL = process.env.PA_CHAT_MODEL || 'claude-fable-5-2'
+// Modelkeuze in Business OS (1 dec 2026, Kersten): invoer.model 'fable' | 'opus'.
+// Onbekend of leeg = de standaard hierboven/hieronder.
+const MODELLEN = { fable: 'claude-fable-5-2', opus: 'claude-opus-5-5' }
+const modelVan = (invoer) => MODELLEN[invoer?.model] || null
+// Zelfde argumenten, ander --model.
+const metModel = (args, model) => {
+  if (!model) return args
+  const i = args.indexOf('--model')
+  return i < 0 ? [...args, '--model', model] : [...args.slice(0, i + 1), model, ...args.slice(i + 2)]
+}
 const CHAT_ENV = { CLAUDE_CODE_DISABLE_CLAUDE_MDS: '1', CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1' }
 const CHAT_LICHT = [
   '--model', CHAT_MODEL,
@@ -648,7 +658,7 @@ const WARM_MAX_MS = 20 * 60 * 1000
 let warm = null
 
 // slim = { id, hervat, zonderVragen, toegestaan? } → Slim-proces voor dat gesprek; anders een Snel-proces.
-async function maakWarm(slim = null) {
+async function maakWarm(slim = null, model = null) {
   const [{ data: skills }, { data: geheugen }] = await Promise.all([
     sb.from('business_os_skills').select('naam, wanneer, instructies').eq('actief', true).order('naam'),
     sb.from('business_os_geheugen').select('id, soort, tekst').eq('actief', true).order('created_at').limit(150)
@@ -677,14 +687,14 @@ async function maakWarm(slim = null) {
     '--allowedTools', (slim.toegestaan || SLIM_TOEGESTAAN).join(','),
     ...(slim.hervat ? ['--resume', slim.id] : ['--session-id', slim.id]),
     '--max-budget-usd', String(SLIM_BUDGET),
-    ...SLIM_ARGS,
+    ...metModel(SLIM_ARGS, model),
   ] : [
     ...basis,
     '--system-prompt', prompt,
     '--allowedTools', CHAT_TOEGESTAAN.join(','),
     '--no-session-persistence',
     '--max-budget-usd', '3',
-    ...CHAT_LICHT,
+    ...metModel(CHAT_LICHT, model),
   ]
   const p = spawn('claude', args, { cwd: MAP, stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, ...(slim ? {} : CHAT_ENV), PA_ACCESS_TOKEN: session?.access_token || '' } })
   const w = { p, sinds: Date.now(), dood: false, regels: [], ctx }
@@ -760,7 +770,10 @@ async function beantwoordChat(invoer, opDeel, opStop = null, { rijId = null, zon
   const slimId = invoer?.modus === 'slim' && GESPREK_ID.test(invoer?.gesprek_id || '') ? invoer.gesprek_id : null
   const hervat = !!slimId && (slimSessies.has(slimId) || sessieBestaat(slimId))
   let w
-  if (slimId) w = await maakWarm({ id: slimId, hervat, zonderVragen, toegestaan })
+  const gekozenModel = modelVan(invoer)
+  if (slimId) w = await maakWarm({ id: slimId, hervat, zonderVragen, toegestaan }, gekozenModel)
+  // Ander model dan het klaarstaande proces: los opstarten (±1,5 s trager).
+  else if (gekozenModel && gekozenModel !== CHAT_MODEL) w = await maakWarm(null, gekozenModel)
   else {
     if (!warm || warm.dood || Date.now() - warm.sinds > WARM_MAX_MS) { warm?.p.kill(); warm = await maakWarm() }
     w = warm
@@ -1026,7 +1039,7 @@ async function rondeChat() {
     clearTimeout(wachtend)
     const gestopt = lopend.get(rij.id)?.gestopt
     lopend.delete(rij.id)
-    const model = rij.invoer?.modus === 'slim' ? `${SLIM_MODEL}, slim` : CHAT_MODEL
+    const model = rij.invoer?.modus === 'slim' ? `${modelVan(rij.invoer) || SLIM_MODEL}, slim` : (modelVan(rij.invoer) || CHAT_MODEL)
     console.log(`${tijd()} ${gestopt ? '⏹ chat gestopt' : r.ok ? '✓ chat-antwoord' : '✗ chat-antwoord'} in ${((Date.now() - t0) / 1000).toFixed(1)} s (${model})${r.ok || gestopt ? '' : `: ${r.reden}`}`)
     // Afgebroken eindigt nooit stil: reden in resultaat en als bericht in de chat.
     // Vastgelopen (waakhond) heeft al een eigen volledige melding.

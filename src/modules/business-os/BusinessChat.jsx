@@ -1495,6 +1495,13 @@ export default function BusinessChat({ context, onBezig, onVisueel, onKalender, 
   // Snel (Sonnet, licht) of Slim (Opus + CLAUDE.md/memory + onthoudt per
   // gesprek wat hij opzocht). Slim kan alleen via de Mac.
   const [modus, setModus] = useState(() => { try { return localStorage.getItem('business_os_modus') || 'snel' } catch { return 'snel' } })
+  // Model (1 dec 2026): Fable (standaard) of Opus. Gaat mee naar de PA en de API.
+  const [model, setModel] = useState(() => { try { return localStorage.getItem('business_os_model') === 'opus' ? 'opus' : 'fable' } catch { return 'fable' } })
+  const wisselModel = () => setModel(m => {
+    const n = m === 'opus' ? 'fable' : 'opus'
+    try { localStorage.setItem('business_os_model', n) } catch { /* geen opslag */ }
+    return n
+  })
   const wisselModus = () => setModus(m => {
     const n = m === 'slim' ? 'snel' : 'slim'
     try { localStorage.setItem('business_os_modus', n) } catch { /* geen opslag */ }
@@ -2271,7 +2278,7 @@ export default function BusinessChat({ context, onBezig, onVisueel, onKalender, 
     const signaal = { id: null, gestopt: false }
     stopPer.current[id] = signaal
     // Ook met screenshots via de Mac (2 nov 2026): de PA geeft ze als afbeelding door.
-    const mac = viaMac ? await vraagViaMac(berichten, contextNu, opDeel, { modus, gesprek_id: sessie, ...(isKlanten(actief) ? { tab: 'klanten' } : {}) }, signaal, geupload) : null
+    const mac = viaMac ? await vraagViaMac(berichten, contextNu, opDeel, { modus, model, gesprek_id: sessie, ...(isKlanten(actief) ? { tab: 'klanten' } : {}) }, signaal, geupload) : null
     opDeel('')
     if (signaal.gestopt || mac?.gestopt) {
       // Gestopt: wat hij al typte blijft staan, zoals bij ChatGPT.
@@ -2288,7 +2295,7 @@ export default function BusinessChat({ context, onBezig, onVisueel, onKalender, 
     }
     signaal.id = null // nu via de API: stoppen = antwoord negeren
     stopPer.current[id] = signaal
-    const { data, error } = await supabase.functions.invoke('business-os-chat', { body: { berichten, context: contextNu } })
+    const { data, error } = await supabase.functions.invoke('business-os-chat', { body: { berichten, context: contextNu, model } })
     delete stopPer.current[id]
     if (signaal.gestopt) return // al afgehandeld door de stopknop
     setBezigPer(b => ({ ...b, [id]: false }))
@@ -2790,6 +2797,15 @@ export default function BusinessChat({ context, onBezig, onVisueel, onKalender, 
                   color: modus === 'slim' ? (viaMac ? colors.success : colors.textMuted) : colors.textSecondary, fontFamily: 'inherit',
                 }}>
                 {modus === 'slim' ? 'Slim' : 'Snel'}
+              </button>}
+              {!beperkt && !isEditor(actief) && <button onClick={wisselModel}
+                title={model === 'opus' ? 'Opus 5.5: sterker, iets trager. Klik: Fable' : 'Fable 5.2 (standaard). Klik: Opus 5.5'}
+                style={{
+                  display: 'flex', alignItems: 'center', height: 30, margin: '2px 0', padding: '0 4px', flexShrink: 0,
+                  fontSize: '0.68rem', fontWeight: 800, whiteSpace: 'nowrap', cursor: 'pointer', background: 'transparent', border: 'none',
+                  color: model === 'opus' ? colors.success : colors.textSecondary, fontFamily: 'inherit',
+                }}>
+                {model === 'opus' ? 'Opus' : 'Fable'}
               </button>}
               {!isEditor(actief) && (
                 <div style={{ position: 'relative', flexShrink: 0 }}>
