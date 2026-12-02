@@ -13,6 +13,29 @@ export function zetPagina(p) {
   stand = { ...stand, ...p, extra: { ...stand.extra, ...(p.extra || {}) } }
 }
 
+// Coach Inzicht ligt schermvullend op laag 10000 en dekte de zwevende Gino af
+// (laag 59). Zolang het openstaat ligt Gino erboven, maar onder de vensters die
+// vanuit Coach Inzicht opengaan (10050 en hoger). Ook de open klant gaat mee,
+// zodat "deze klant" klopt. Geeft de opruimfunctie terug; een lijst, omdat er
+// in split screen twee tegelijk open kunnen staan (2 dec 2026).
+let openInzichten = []
+function pasInzichtToe() {
+  const klant = openInzichten[openInzichten.length - 1]
+  zetPagina({ extra: { coachInzichtKlant: klant ? { id: klant.id, naam: klant.naam } : null } })
+  const stijl = document.documentElement.style
+  if (klant) stijl.setProperty('--gino-laag', '10040')
+  else stijl.removeProperty('--gino-laag')
+}
+export function openCoachInzicht(id, naam) {
+  const rij = { id, naam }
+  openInzichten = [...openInzichten, rij]
+  pasInzichtToe()
+  return () => {
+    openInzichten = openInzichten.filter(r => r !== rij)
+    pasInzichtToe()
+  }
+}
+
 const MAX_TEKST = 1800
 
 // Leesbare tekst van wat er nu open staat. Eerst open vensters (modals die

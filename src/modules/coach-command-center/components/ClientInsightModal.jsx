@@ -3,6 +3,7 @@
 // + onOpenMealPanel prop toegevoegd voor Meal Plan SOP widget
 import React, { useState, useRef, useEffect } from 'react'
 import { X, Scale, Dumbbell, UtensilsCrossed, ChevronLeft, ChevronRight, ChevronDown, TrendingUp, User, BookOpen, ClipboardCheck, Bell, Download, ExternalLink, CalendarDays, Circle, CheckCircle2, Eye } from 'lucide-react'
+import { openCoachInzicht } from '../../../lib/huidigePagina'
 import WeightColumn from './insight/WeightColumn'
 import WorkoutColumn from './insight/WorkoutColumn'
 import MealsColumn from './insight/MealsColumn'
@@ -140,6 +141,13 @@ export default function ClientInsightModal({ isOpen, onClose, client, isMobile, 
     setTrajectModus('start')
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, client?.id])
+
+  // Gino boven dit venster houden en hem vertellen welke klant openstaat.
+  const ginoKlantNaam = [client?.first_name, client?.last_name].filter(Boolean).join(' ')
+  useEffect(() => {
+    if (!isOpen || !checkinClientId) return undefined
+    return openCoachInzicht(checkinClientId, ginoKlantNaam)
+  }, [isOpen, checkinClientId, ginoKlantNaam])
 
   if (!isOpen || !client) return null
 

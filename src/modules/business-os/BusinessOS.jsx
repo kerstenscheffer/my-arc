@@ -1417,7 +1417,8 @@ export default function BusinessOS({ isMobile, beperkt = false, zwevend = false 
     <div data-bos-pagina="" style={zwevend ? {
       // Zwevend: geen eigen pagina; alleen het blokje/de bol (position fixed)
       // is klikbaar, de pagina eronder blijft gewoon werken.
-      position: 'fixed', inset: 0, zIndex: 59, pointerEvents: 'none', color: C.tekst,
+      // --gino-laag: hoger zolang Coach Inzicht openstaat (lib/huidigePagina.js).
+      position: 'fixed', inset: 0, zIndex: 'var(--gino-laag, 59)', pointerEvents: 'none', color: C.tekst,
     } : {
       background: C.bg, color: C.tekst, position: 'relative', overflow: 'hidden',
       // Mobiel: ook de icoonrij boven de onderbalk en de safe-area vrijhouden.
