@@ -4,6 +4,8 @@
 // geen database, geen AI. Regels: docs/regels-canonieke-plannen.md.
 //
 //   1. Canoniek plan kiezen op geslacht + dagen per week (+ focus, huidige split).
+//      Liggen trainingsdagen naast elkaar (ook zondag op maandag), dan eerst een
+//      split en volgorde waarbij geen grote spier twee dagen op rij komt.
 //   2. Pijntjes en "liever niet"-oefeningen wisselen voor een vast alternatief.
 //   3. Elke dag terugbrengen tot de tijd van de klant en het setmaximum.
 //      Volgorde van schrappen: kuiten, "liever niet groter", dubbele isolatie,
@@ -150,6 +152,49 @@ function kiesDagen(voorkeur: string[], n: number): string[] | null {
   return beste ? (beste as number[]).map(i => DAGEN[i]) : null
 }
 
+// Grote spieren hebben minstens een dag rust nodig. Schouders en buik niet: die
+// mogen van Kersten op opeenvolgende dagen.
+const GROOT = ['chest', 'back', 'quads', 'hamstrings', 'glutes']
+const groteSpieren = (d?: Dag) => new Set((d?.exercises || []).map(spierVan).filter(s => GROOT.includes(s)))
+const volgendeDag = (dagen: string[], i: number) => {
+  const j = (i + 1) % dagen.length
+  return j !== i && (DAGEN.indexOf(dagen[j]) - DAGEN.indexOf(dagen[i]) + 7) % 7 === 1 ? j : -1
+}
+// Welke grote spieren komen bij deze volgorde twee dagen op rij? De week loopt
+// rond: zondag ligt naast maandag (Lars, ma-wo-zo, 2 dec 2026).
+function botsingen(ws: Record<string, Dag>, volgorde: string[], dagen: string[]) {
+  const uit: { van: number; naar: number; spieren: string[] }[] = []
+  for (let i = 0; i < dagen.length; i++) {
+    const j = volgendeDag(dagen, i)
+    if (j < 0) continue
+    const b = groteSpieren(ws[volgorde[j]])
+    const spieren = [...groteSpieren(ws[volgorde[i]])].filter(s => b.has(s))
+    if (spieren.length) uit.push({ van: i, naar: j, spieren })
+  }
+  return uit
+}
+const aantalBotsingen = (b: { spieren: string[] }[]) => b.reduce((n, x) => n + x.spieren.length, 0)
+const sorteerSleutels = (ws: Record<string, Dag>) => Object.keys(ws).sort((a, b) => parseInt(a.replace('dag', '')) - parseInt(b.replace('dag', '')))
+// De volgorde met de minste botsingen; bij gelijk de volgorde die het dichtst bij het plan blijft.
+function besteVolgorde(ws: Record<string, Dag>, dagen: string[]) {
+  const sleutels = sorteerSleutels(ws)
+  let beste = sleutels, minst = aantalBotsingen(botsingen(ws, sleutels, dagen))
+  const loop = (gekozen: string[], over: string[]) => {
+    if (!minst) return
+    if (!over.length) {
+      const n = aantalBotsingen(botsingen(ws, gekozen, dagen))
+      if (n < minst) { minst = n; beste = gekozen }
+      return
+    }
+    over.forEach((k, i) => loop([...gekozen, k], [...over.slice(0, i), ...over.slice(i + 1)]))
+  }
+  loop([], sleutels)
+  return { volgorde: beste, aantal: minst }
+}
+// Hoeveel grote spieren krijgen maar een keer per week werk (billen tellen niet: die zitten niet in elk plan).
+const eenKeerPerWeek = (ws: Record<string, Dag>) => ['chest', 'back', 'quads', 'hamstrings']
+  .filter(s => Object.values(ws).filter(d => groteSpieren(d).has(s)).length < 2).length
+
 export type Invoer = {
   klant: { id: string; first_name?: string; gender?: string; date_of_birth?: string | null; injuries?: string | null; preferred_training_days?: string[] | null }
   wp: any            // rij uit user_workout_preferences (mag null zijn)
@@ -217,16 +262,24 @@ export function bouwConcept({ klant, wp, templates }: Invoer) {
       if (niet.has(s)) score -= Number(e.sets) || 2
     }
     const pastBijHuidig = !!splitRe && splitRe.test(t.name)
-    return { t, score: score + (pastBijHuidig ? 3 : 0), pastBijHuidig }
+    const dagenHier = kiesDagen(voorkeurDagen, Object.keys(t.week_structure).length)
+    const plek = dagenHier ? besteVolgorde(t.week_structure, dagenHier) : null
+    return { t, score: score + (pastBijHuidig ? 3 : 0), pastBijHuidig, plek, botst: plek?.aantal || 0 }
   }).sort((a, b) => b.score - a.score || String(b.t.created_at).localeCompare(String(a.t.created_at)))
+  // Botst de beste split op focus met de dagen van de klant, dan gaat herstel voor:
+  // eerst geen grote spier twee dagen op rij, dan alles liefst 2x per week, dan pas focus.
+  const opFocus = kandidaten[0]
+  if (opFocus.botst) kandidaten.sort((a, b) => a.botst - b.botst || eenKeerPerWeek(a.t.week_structure) - eenKeerPerWeek(b.t.week_structure) || b.score - a.score)
   const gekozen = kandidaten[0]
   const basis = gekozen.t
   const basisNaam = String(basis.name).replace(/\s*\(nieuw\)\s*/i, '').trim()
-  keuzes.push(kandidaten.length > 1
+  keuzes.push(gekozen !== opFocus
+    ? `Basis: ${String(basis.name).trim()}. Niet ${String(opFocus.t.name).trim()}: er liggen trainingsdagen direct naast elkaar en dan komen dezelfde grote spieren twee dagen op rij.`
+    : kandidaten.length > 1
     ? `Basis: ${String(basis.name).trim()}. Gekozen boven ${kandidaten.slice(1).map(k => String(k.t.name).trim()).join(' en ')} omdat het de meeste sets voor de focusspieren heeft${gekozen.pastBijHuidig ? ' en aansluit op de split die de klant nu doet' : ''}.`
     : `Basis: ${basisNaam}, het canonieke plan voor ${groep} en ${n} keer per week.`)
 
-  const sleutels = Object.keys(basis.week_structure).sort((a, b) => parseInt(a.replace('dag', '')) - parseInt(b.replace('dag', '')))
+  const sleutels = sorteerSleutels(basis.week_structure)
   const week: Record<string, Dag> = {}
   for (const k of sleutels) week[k] = { ...basis.week_structure[k], exercises: (basis.week_structure[k].exercises || []).map((e: Oef) => ({ ...e })) }
   const dagLijst = () => sleutels.map(k => week[k])
@@ -343,11 +396,15 @@ export function bouwConcept({ klant, wp, templates }: Invoer) {
   const gekozenDagen = kiesDagen(voorkeurDagen, sleutels.length)
   if (gekozenDagen) {
     volgorde = DAGEN.map(() => null)
-    gekozenDagen.forEach((d, i) => { volgorde[DAGEN.indexOf(d)] = sleutels[i] })
+    const opDag = gekozen.plek?.volgorde || sleutels
+    gekozenDagen.forEach((d, i) => { volgorde[DAGEN.indexOf(d)] = opDag[i] })
     keuzes.push(`Trainingsdagen: ${gekozenDagen.map(d => DAG_VOL[d]).join(', ')}${voorkeurDagen.length > sleutels.length ? ` (gekozen uit de ${voorkeurDagen.length} dagen die de klant kan, zo gelijk mogelijk verdeeld)` : ''}.`)
-    const naast = gekozenDagen.filter((d, i) => (DAGEN.indexOf(gekozenDagen[(i + 1) % gekozenDagen.length]) - DAGEN.indexOf(d) + 7) % 7 === 1)
-    if (naast.length && sleutels.length <= 3) nakijken.push('Twee trainingsdagen liggen direct achter elkaar; check of dezelfde spieren niet twee dagen op rij komen.')
-    else if (naast.length >= 3 && sleutels.length <= 4) nakijken.push(`De ${sleutels.length} trainingen staan ${naast.length + 1} dagen achter elkaar; de klant gaf geen andere dagen op.`)
+    const naast = gekozenDagen.filter((_, i) => volgendeDag(gekozenDagen, i) >= 0)
+    if (opDag.some((k, i) => k !== sleutels[i])) keuzes.push(`Volgorde aangepast zodat grote spieren niet twee dagen op rij komen: ${gekozenDagen.map((d, i) => `${DAG_VOL[d]} ${week[opDag[i]].name.trim()}`).join(', ')}.`)
+    for (const b of botsingen(week, opDag, gekozenDagen)) {
+      nakijken.push(`${DAG_VOL[gekozenDagen[b.van]]} en ${DAG_VOL[gekozenDagen[b.naar]]} liggen naast elkaar en trainen allebei ${b.spieren.map(s => SPIER_NL[s]).join(', ')}. Met deze dagen is er geen plan waarbij het beter uitkomt; vraag of de klant een dag kan schuiven.`)
+    }
+    if (naast.length >= 3 && sleutels.length <= 4) nakijken.push(`De ${sleutels.length} trainingen staan ${naast.length + 1} dagen achter elkaar; de klant gaf geen andere dagen op.`)
   } else if (voorkeurDagen.length) {
     nakijken.push(`De klant gaf ${voorkeurDagen.length} voorkeursdag(en) op (${voorkeurDagen.join(', ')}), te weinig voor ${sleutels.length} trainingen. De standaardindeling van het plan staat erin.`)
   } else {

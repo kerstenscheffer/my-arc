@@ -44,3 +44,6 @@ Code: `supabase/functions/workout-bouwer/kern.ts`. Uit feedback van Kersten op d
 - Zes oefeningen passen altijd: voor tijd wordt een dag nooit onder de zes oefeningen ingekort. Wie krap zit doet oefeningen om en om.
 - Beendag: een beenoefening gaat niet weg om plaats te maken voor het bovenlichaam, ook niet als dat een focusspier is.
   Kuiten blijven wel als eerste afvallen.
+- Trainingsdagen naast elkaar (ook zondag op maandag): geen grote spier (borst, rug, boven-/achterbenen, billen) twee dagen op rij.
+  Eerst een split en volgorde waarbij dat klopt, dan liefst alles 2x per week, dan pas focus. Schouders en buik mogen wel op rij.
+  Voorbeeld ma-wo-zo: geen full body, maar Up-Lo-Full als Upper (ma), Full (wo), Lower (zo) (Kersten, 2 dec 2026, Lars).
