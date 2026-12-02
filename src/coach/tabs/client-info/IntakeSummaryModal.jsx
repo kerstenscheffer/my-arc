@@ -19,6 +19,7 @@ import { useModalHost } from '../../ModalHost'
 import useZwevendVenster from '../../../components/useZwevendVenster'
 import ClientAgendaView from '../../../modules/client-agenda/ClientAgendaView'
 import PlanVoorstelTab from './PlanVoorstelTab'
+import { intakeLichaamFotos } from '../../../modules/coach-command-center/utils/intakeLichaam'
 import { MAALTIJD_CONFIG } from '../../../modules/nutrition-intake/components/nutrition-flow/EatPatternFlow'
 
 const GREEN = '#10b981'
@@ -330,6 +331,38 @@ function Screenshots({ urls, isMobile }) {
           padding: '1.5rem', cursor: 'zoom-out',
         }}>
           <img src={groot} alt="screenshot" style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain' }} />
+        </div>,
+        document.body
+      )}
+    </div>
+  )
+}
+
+// ── Aangeklikte lichaamsfoto's ──────────────────────────────────────────────
+// Dezelfde foto's als de klant in de intake zag. Klik voor groot.
+const FOTOS_BIJ = {
+  _vet: (c) => intakeLichaamFotos({ current_body_fat: c?.current_body_fat, current_body_fat_2: c?.current_body_fat_2 }).nu,
+  target_body_fat: (c) => intakeLichaamFotos({ target_body_fat: c?.target_body_fat }).doel,
+  muscle_goal_type: (c) => intakeLichaamFotos({ muscle_goal_type: c?.muscle_goal_type }).doel,
+}
+
+function LichaamFotos({ fotos }) {
+  const [groot, setGroot] = useState(null)
+  return (
+    <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 8 }}>
+      {fotos.map(f => (
+        <button key={f.img} type="button" onClick={() => setGroot(f)} aria-label={`${f.label} groot bekijken`}
+          style={{ width: 120, padding: 0, border: 'none', background: 'none', cursor: 'zoom-in', fontFamily: 'inherit', touchAction: 'manipulation' }}>
+          <img src={f.img} alt={f.label} style={{ width: '100%', aspectRatio: '2/3', objectFit: 'cover', objectPosition: 'top', borderRadius: 10, display: 'block' }} />
+          <span style={{ display: 'block', marginTop: 5, fontSize: '0.85rem', fontWeight: 900, color: '#fff', textAlign: 'center' }}>{f.label}</span>
+        </button>
+      ))}
+      {groot && createPortal(
+        <div onClick={() => setGroot(null)} style={{
+          position: 'fixed', inset: 0, zIndex: 2147483600, background: 'rgba(0,0,0,0.95)',
+          display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1.5rem', cursor: 'zoom-out',
+        }}>
+          <img src={groot.img} alt={groot.label} style={{ height: '100%', maxWidth: '100%', objectFit: 'contain' }} />
         </div>,
         document.body
       )}
@@ -837,6 +870,7 @@ function renderSections(sections, data, toonLeeg = true) {
             vraag: VRAGEN[f.key] || f.label,
             value: isLeeg ? null : value,
             leeg: isLeeg ? waaromLeeg(f.key, data) : null,
+            fotos: isLeeg ? [] : (FOTOS_BIJ[f.key]?.(data) || []),
           }
         })
         .filter(Boolean)
@@ -922,6 +956,7 @@ function renderSections(sections, data, toonLeeg = true) {
             >
               {row.value || row.leeg?.tekst || 'niet ingevuld'}
             </span>
+            {row.fotos.length > 0 && <LichaamFotos fotos={row.fotos} />}
           </div>
         ))}
       </div>
