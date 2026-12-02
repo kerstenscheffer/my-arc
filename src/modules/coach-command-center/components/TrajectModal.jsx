@@ -17,7 +17,7 @@ import { createPortal } from '../../../client/paginaPortal'
 import { X, Check, ChevronLeft, CalendarPlus, Clock } from 'lucide-react'
 import { supabase } from '../../../lib/supabase'
 import HorizontaleSlider from '../../../client/components/HorizontaleSlider'
-import { computePeriod, planVervolg, directeStart, vorigeSale, boekVerlenging } from './trajectPeriode'
+import { computePeriod, plusMaandenIso, planVervolg, directeStart, vorigeSale, boekVerlenging } from './trajectPeriode'
 import { laadAanbod } from '../../business-os/aanbodOpslag'
 import { aanbodOpties } from '../../business-os/aanbodData'
 
@@ -29,6 +29,7 @@ const mooiKort = (iso) => new Date(`${iso}T00:00:00`).toLocaleDateString('nl-NL'
 const euro = (n) => `€${Math.round(n).toLocaleString('nl-NL')}`
 
 const MAX_WEKEN = 104
+const START_MAANDEN = [1, 2, 3, 4, 6, 12]   // knoppen bij een nieuwe klant
 const MAANDEN = Array.from({ length: 24 }, (_, i) => i + 1)
 // Startdatum: half jaar terug tot twee maanden vooruit, als dag-offset.
 const START_OFFSETS = Array.from({ length: 241 }, (_, i) => i - 180)
@@ -47,6 +48,7 @@ export default function TrajectModal({ open, modus = 'verleng', client, coachId,
   const [startOffset, setStartOffset] = useState(0)
   const [maanden, setMaanden] = useState(4)
   const [weken, setWeken] = useState('12')     // tekst: het veld mag tijdens typen leeg zijn
+  const [startMaanden, setStartMaanden] = useState(null)  // gekozen maandknop bij een nieuwe klant; typen in weken wist hem
   const [betaling, setBetaling] = useState('prepaid')
   const [prijs, setPrijs] = useState(500)
   const [vorige, setVorige] = useState(null)   // { leadId, pct } van de oorspronkelijke sale
@@ -74,7 +76,7 @@ export default function TrajectModal({ open, modus = 'verleng', client, coachId,
     if (!open || !client?.id) return
     let weg = false
     setStap(1); setFout(null); setBezig(false)
-    setStartOffset(0); setMaanden(4); setWeken('12')
+    setStartOffset(0); setMaanden(4); setWeken('12'); setStartMaanden(null)
     setStartKeuze('direct'); setStartDatum(''); setIsBetaald(betaald !== false); setBetaalDatum('')
     setKeuzeAanbod(null); setEigenPrijs(false); setOpties([])
     setBorgSale(null); setBorgVerrekenen(false); setKortingPct(0)
@@ -164,7 +166,11 @@ export default function TrajectModal({ open, modus = 'verleng', client, coachId,
   // vandaag als dat eind al voorbij is. Een vervolg kan ook op een eigen datum
   // starten (1 jan); tot dan loopt de toegang door.
   const startIso = isStart ? plusDagen(vandaagIso(), startOffset) : (client.coaching_start_date || vandaagIso())
-  const wekenGetal = Number(weken)
+  // Maanden worden hele weken (de database kent alleen weken), naar boven afgerond zoals bij verlengen.
+  const wekenTekst = startMaanden
+    ? String(Math.ceil(Math.round((new Date(`${plusMaandenIso(startIso, startMaanden)}T00:00:00`) - new Date(`${startIso}T00:00:00`)) / 86400000) / 7))
+    : weken
+  const wekenGetal = Number(wekenTekst)
   const wekenGeldig = wekenGetal >= 1 && wekenGetal <= MAX_WEKEN
   const vervolgStart = startKeuze === 'datum' && startDatum ? startDatum : directeStart(client)
   const plan = isStart ? null : planVervolg(client, { maanden, startOp: vervolgStart })
@@ -371,11 +377,11 @@ export default function TrajectModal({ open, modus = 'verleng', client, coachId,
 
         {huidig === 'duur' && isStart && (
           <>
-            {vraag('Hoeveel weken loopt het traject?')}
+            {vraag('Hoe lang loopt het traject?')}
             <label style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'center', gap: 8, height: 86, cursor: 'text' }}>
               <input
-                value={weken}
-                onChange={(e) => setWeken(e.target.value.replace(/\D/g, '').slice(0, 3))}
+                value={wekenTekst}
+                onChange={(e) => { setStartMaanden(null); setWeken(e.target.value.replace(/\D/g, '').slice(0, 3)) }}
                 onFocus={(e) => e.target.select()}
                 inputMode="numeric"
                 pattern="[0-9]*"
@@ -389,6 +395,13 @@ export default function TrajectModal({ open, modus = 'verleng', client, coachId,
               />
               <span style={{ fontSize: '1rem', fontWeight: 800, color: 'rgba(255,255,255,0.6)' }}>weken</span>
             </label>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 6, marginBottom: 14 }}>
+              {START_MAANDEN.map(m => (
+                <div key={m} style={{ display: 'flex' }}>
+                  {pil(startMaanden === m, () => setStartMaanden(m), m === 1 ? '1 maand' : `${m} maanden`)}
+                </div>
+              ))}
+            </div>
             {onder(wekenGeldig ? `Loopt tot ${mooi(nieuwEind)}` : `Vul 1 tot ${MAX_WEKEN} weken in`)}
           </>
         )}
