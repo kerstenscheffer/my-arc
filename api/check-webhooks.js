@@ -1,5 +1,5 @@
 // api/check-webhooks.js
-const CALENDLY_API_TOKEN = 'eyJraWQiOiIxY2UxZTEzNjE3ZGNmNzY2YjNjZWJjY2Y4ZGM1YmFmYThhNjVlNjg0MDIzZjdjMzJiZTgzNDliMjM4MDEzNWI0IiwidHlwIjoiUEFUIiwiYWxnIjoiRVMyNTYifQ.eyJpc3MiOiJodHRwczovL2F1dGguY2FsZW5kbHkuY29tIiwiaWF0IjoxNzU1OTQxMjk1LCJqdGkiOiI4ZjU3NmE3NC04NWYwLTRjNTYtOWUxYy01MDFmMGYwYTg5ZTIiLCJ1c2VyX3V1aWQiOiJkZjEwMDNlYS1iNDk5LTQ5MzQtOTFmYi01YWI5OTY1OTZlYmQifQ.ak3k8KXAbsBpU9Gtyp4vEmgt7vZQGVvSMW2yaS7ekK2kszBJxkMalaIo0Cxnpv9FnxPSD82X0cadbqtV9LdiyA';
+const CALENDLY_API_TOKEN = process.env.CALENDLY_SETUP_TOKEN || '';
 
 async function checkWebhooks() {
   console.log('🔍 Checking all webhooks...\n');
