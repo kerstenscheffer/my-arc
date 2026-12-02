@@ -758,6 +758,29 @@ function redenVanEinde(m, budget) {
 const HERHAALD = 'Technische herhaling: je vorige poging op deze vraag brak af voordat Kersten iets zag (het commando dat je startte is niet uitgevoerd). Beantwoord de vraag hieronder gewoon, zonder excuus of verwijzing naar de afbreking.\n\n'
 const afgebrokenTekst = (reden) => `Mijn antwoord brak af: ${kort(reden, 400)}. Stuur je bericht nog een keer.`
 const PA_HERSTART_REDEN = 'de PA op de Mac stopte of herstartte tijdens je bericht'
+
+// Limiet-afhandeling: "hit your 5-hour limit" of "out of usage credits" in de fout.
+// Maximaal 1 herstart per opdracht; daarna pas mislukt.
+const LIMIET_PATRONEN = [/hit your 5.hour limit/i, /out of usage credits/i]
+const isLimietFout = (tekst) => LIMIET_PATRONEN.some(p => p.test(String(tekst || '')))
+function parseRatelimitHerstel(tekst) {
+  const m = String(tekst || '').match(/resets?\s+(?:at\s+)?(\d{1,2}):(\d{2})\s*(AM|PM|am|pm)?/i)
+  if (m) {
+    const uren = parseInt(m[1], 10), min = parseInt(m[2], 10), pm = /pm/i.test(m[3] || ''), am = /am/i.test(m[3] || '')
+    const target = new Date()
+    target.setSeconds(0, 0)
+    target.setMinutes(min)
+    if (m[3]) target.setHours(pm ? (uren % 12 === 0 ? 12 : uren % 12 + 12) : (am ? uren % 12 : uren))
+    else target.setHours(uren)
+    if (target <= new Date()) target.setDate(target.getDate() + 1)
+    return target.toISOString()
+  }
+  return new Date(Date.now() + 15 * 60 * 1000).toISOString()
+}
+function limietTekst(herstel) {
+  const tijdStr = new Date(herstel).toLocaleTimeString('nl-NL', { hour: '2-digit', minute: '2-digit' })
+  return `Limiet bereikt, ik pak dit om ${tijdStr} vanzelf op.`
+}
 // Bestaat de sessie al op schijf? Dan hervatten, ook als de eerste beurt mislukte
 // (anders weigert Claude Code het sessie-id bij elk volgend bericht).
 const SESSIE_BESTANDEN = path.join(os.homedir(), '.claude', 'projects', MAP.replace(/[^a-zA-Z0-9]/g, '-'))
@@ -861,10 +884,13 @@ async function pak(soort) {
 }
 
 async function pakRij(soort) {
-  const { data: rij, error } = await sb.from('business_os_opdrachten')
+  const { data: kandidaten, error } = await sb.from('business_os_opdrachten')
     .select('id, opdracht, invoer').eq('status', 'wacht').eq('soort', soort)
-    .order('created_at').limit(1).maybeSingle()
+    .order('created_at').limit(10)
   if (error) { console.error(tijd(), 'Ophalen mislukt:', error.message); return null }
+  const nu = Date.now()
+  // Sla taken over die wachten op een limiet-herstart.
+  const rij = (kandidaten || []).find(r => !r.invoer?.limiet_herstel_at || new Date(r.invoer.limiet_herstel_at).getTime() <= nu)
   if (!rij) return null
   // Alleen oppakken als hij nog op 'wacht' stond (geen dubbele uitvoering).
   const { data: gepakt } = await sb.from('business_os_opdrachten')
@@ -928,6 +954,18 @@ async function rondeCode() {
     }
     const r = await wakkerTijdens(() => voerCodeUit(rij.opdracht, (f) => lopend.set(rij.id, f), opStap, rij.id))
     lopend.delete(rij.id)
+    // Limiet bereikt: bewaar de opdracht en herplan i.p.v. mislukt markeren (max 1 herstart).
+    if (!r.ok && isLimietFout(r.tekst)) {
+      const pogingen = Number(rij.invoer?.limiet_pogingen || 0)
+      if (pogingen < 1) {
+        const herstel = parseRatelimitHerstel(r.tekst)
+        console.log(`${tijd()} ⏳ code-limiet bereikt, herstart om ${new Date(herstel).toLocaleTimeString('nl-NL', { hour: '2-digit', minute: '2-digit' })}`)
+        await sb.from('business_os_opdrachten')
+          .update({ status: 'wacht', resultaat: limietTekst(herstel), voortgang: null, invoer: { ...(rij.invoer || {}), limiet_pogingen: pogingen + 1, limiet_herstel_at: herstel } })
+          .eq('id', rij.id).eq('status', 'bezig').then(() => {}, () => {})
+        return
+      }
+    }
     // Alleen als hij nog 'bezig' staat: een gestopte rij blijft gestopt.
     const { data: gezet, error } = await sb.from('business_os_opdrachten')
       .update({ status: r.ok ? 'klaar' : 'mislukt', resultaat: r.tekst, uitkomst: r.uitkomst, nodig: r.nodig, voortgang: null, klaar_at: new Date().toISOString() })
@@ -1039,6 +1077,18 @@ async function rondeChat() {
     clearTimeout(wachtend)
     const gestopt = lopend.get(rij.id)?.gestopt
     lopend.delete(rij.id)
+    // Limiet bereikt: bewaar de opdracht en herplan i.p.v. mislukt markeren (max 1 herstart).
+    if (!r.ok && !gestopt && isLimietFout(r.reden)) {
+      const pogingen = Number(rij.invoer?.limiet_pogingen || 0)
+      if (pogingen < 1) {
+        const herstel = parseRatelimitHerstel(r.reden)
+        console.log(`${tijd()} ⏳ chat-limiet bereikt, herstart om ${new Date(herstel).toLocaleTimeString('nl-NL', { hour: '2-digit', minute: '2-digit' })}`)
+        await sb.from('business_os_opdrachten')
+          .update({ status: 'wacht', antwoord: { tekst: limietTekst(herstel), acties: [] }, invoer: { ...(rij.invoer || {}), limiet_pogingen: pogingen + 1, limiet_herstel_at: herstel } })
+          .eq('id', rij.id).eq('status', 'bezig').then(() => {}, () => {})
+        return
+      }
+    }
     const model = rij.invoer?.modus === 'slim' ? `${modelVan(rij.invoer) || SLIM_MODEL}, slim` : (modelVan(rij.invoer) || CHAT_MODEL)
     console.log(`${tijd()} ${gestopt ? '⏹ chat gestopt' : r.ok ? '✓ chat-antwoord' : '✗ chat-antwoord'} in ${((Date.now() - t0) / 1000).toFixed(1)} s (${model})${r.ok || gestopt ? '' : `: ${r.reden}`}`)
     // Afgebroken eindigt nooit stil: reden in resultaat en als bericht in de chat.
