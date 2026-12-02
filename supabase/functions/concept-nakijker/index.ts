@@ -10,7 +10,8 @@
 // gebeurt hier in code, niet door de AI. Wat niet veilig op te lossen is komt
 // bovenaan "Zelf nakijken" in de brief.
 //
-// Body: { client_id, soort: 'workout' | 'voeding', opnieuw?: boolean }
+// Body: { client_id, soort: 'workout' | 'voeding', opnieuw?: boolean, proef?: boolean }
+// proef (alleen coach of testsleutel): geeft terug wat er zou veranderen, slaat niets op.
 // Toegang: een ingelogde coach van de klant, de testsleutel uit de Vault, of
 // (de intake zelf, niet ingelogd) alleen bij een concept van minder dan 15
 // minuten oud dat nog niet is nagekeken.
@@ -60,7 +61,7 @@ const SCHEMA = {
 
 const SYSTEEM = `Je kijkt een conceptplan van een fitnesscoach na tegen zijn eigen feedback op eerdere concepten.
 
-Je krijgt: het concept (training of voeding), de open feedbackpunten van de coach, en een lijst "toegestaan" met de enige namen die je als vervanging of toevoeging mag gebruiken.
+Je krijgt: het concept (training of voeding), de open feedbackpunten van de coach, en een lijst "toegestaan" met de enige namen die je als vervanging of toevoeging mag gebruiken. "klant" is wat de klant in de intake koos ("focus" = de spiergroepen die hij extra wil laten groeien) en "samenvatting" vat het concept samen. Gaat een feedbackpunt over een soort klant of over focusspieren, toets het dan aan "klant" en "samenvatting".
 
 Werkwijze:
 - Loop elk feedbackpunt na. Gaat het concept ertegenin, kies dan de kleinste set acties die het oplost. Gaat het concept er niet tegenin, of gaat het punt over iets wat niet in dit plan zit, doe dan niets en noem het punt nergens.
@@ -69,7 +70,7 @@ Werkwijze:
 - Kun je een botsing niet oplossen met deze acties (bijvoorbeeld omdat er geen passende vervanging in "toegestaan" staat, of omdat het de macro's ver van het doel zou trekken), zet het dan in "niet_opgelost" met de reden. De coach lost het dan zelf op.
 - Verander niets wat de feedback niet raakt. Geen verbeteringen op eigen initiatief.
 
-Training: 'vervang' en 'verwijder' werken op één oefening op één dag (of dag 'alle'). 'sets' zet het aantal sets. 'verplaats' zet de oefening op een plek in de dag. 'voeg_toe' zet een oefening uit "toegestaan" achteraan de dag.
+Training: 'vervang' en 'verwijder' werken op één oefening op één dag (of dag 'alle'). 'sets' zet het aantal sets. 'verplaats' zet de oefening op een plek in de dag; acties worden na elkaar uitgevoerd, dus elke plek telt vanaf de volgorde na de vorige actie. Houd oefeningen voor dezelfde spiergroep achter elkaar. 'voeg_toe' zet een oefening uit "toegestaan" achteraan de dag.
 Voeding: 'vervang' vervangt de maaltijd in een slot door een gerecht uit "toegestaan". 'verwijder' haalt de maaltijd uit het slot. 'ingredient_gram' zet de grammen van één ingrediënt in die maaltijd (0 = weghalen). Houd bij voeding rekening met het kcal- en eiwitdoel: compenseer een grote wijziging zo nodig met een tweede actie. Het vetdoel in "doel_trainingsdag" is een minimum: haal je een vetbron weg of verklein je hem (ei, kaas, olie, noten), zet er dan in dezelfde maaltijd een andere vetbron tegenover of vergroot een bestaande, zodat geen dag onder dat minimum komt. Lukt dat niet met deze acties, zet het punt dan in "niet_opgelost". Een maaltijd met kant_en_klaar: true is een kant-en-klare maaltijd waar de klant zelf om vroeg: die vervang, verwijder of wijzig je niet.`
 
 // ── Training ────────────────────────────────────────────────────────────────
@@ -244,7 +245,7 @@ Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS })
   const json = (b: unknown, s = 200) => new Response(JSON.stringify(b), { status: s, headers: { ...CORS, 'Content-Type': 'application/json' } })
   try {
-    const { client_id, soort, opnieuw } = await req.json()
+    const { client_id, soort, opnieuw, proef } = await req.json()
     if (!client_id || !['workout', 'voeding'].includes(soort)) return json({ error: 'client_id en soort (workout of voeding) zijn nodig' }, 400)
     const sb = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!)
 
@@ -262,24 +263,29 @@ Deno.serve(async (req) => {
       const gemaakt = new Date(ctx.opties.brief?.gemaakt || 0).getTime()
       if (al || !(Date.now() - gemaakt < 15 * 60_000)) return json({ error: 'niet toegestaan' }, 403)
     }
-    if (al && !opnieuw) return json({ ok: true, overgeslagen: 'al nagekeken', nagekeken: al })
+    if (proef && !isCoach) return json({ error: 'proef alleen voor de coach' }, 403)
+    if (al && !opnieuw && !proef) return json({ ok: true, overgeslagen: 'al nagekeken', nagekeken: al })
 
     const { data: fb } = await sb.from('concept_feedback').select('tekst').eq('soort', soort).is('verwerkt_at', null).order('created_at', { ascending: true }).limit(40)
     const feedback = (fb || []).map((f: any) => String(f.tekst || '').trim()).filter(Boolean)
     const tabel = soort === 'workout' ? 'workout_schemas' : 'client_meal_plans'
     const kolom = soort === 'workout' ? 'generation_options' : 'generation_settings'
     if (!feedback.length) {
+      if (proef) return json({ ok: true, proef: true, feedback: 0 })
       await sb.from(tabel).update({ [kolom]: { ...ctx.opties, nagekeken: { op: new Date().toISOString(), feedback: 0, acties: 0 } } }).eq('id', ctx.plan.id)
       return json({ ok: true, feedback: 0 })
     }
 
-    const { uit, usage, model } = await vraagAI(soort, ctx.voorAI, feedback)
+    const { uit, usage, model } = await vraagAI(soort, { klant: ctx.opties.brief?.klant || null, samenvatting: ctx.opties.brief?.samenvatting || null, ...ctx.voorAI }, feedback)
     const acties = Array.isArray(uit.acties) ? uit.acties.slice(0, 40) : []
     const res: any = soort === 'workout' ? pasWorkoutToe(ctx, acties) : await pasVoedingToe(sb, ctx, acties)
+    if (proef) return json({ ok: true, proef: true, acties, gedaan: res.gedaan, mislukt: res.mislukt, toegepast: uit.toegepast, niet_opgelost: uit.niet_opgelost, week_structure: res.week_structure })
 
     const brief = { ...(ctx.opties.brief || {}) }
     const toegepast = res.gedaan.length ? (uit.toegepast || []) : []
-    brief.keuzes = [...(brief.keuzes || []), ...toegepast.map((t: any) => `Aangepast door eerdere feedback ("${String(t.feedback).slice(0, 90)}"): ${t.uitleg}`)]
+    brief.keuzes = [...(brief.keuzes || []), ...toegepast.map((t: any) => `Aangepast door eerdere feedback ("${String(t.feedback).slice(0, 90)}"): ${t.uitleg}`),
+      // Zonder deze regel lijkt het alsof de regels niet gelezen zijn (Lars, 2 dec 2026).
+      ...(!acties.length && !(uit.niet_opgelost || []).length ? [`Langs je ${feedback.length === 1 ? 'regel' : `${feedback.length} regels`} gelegd: niets hoefde anders.`] : [])]
     // Vetminimum (0,7 g per kg): na de aanpassingen per dag controleren.
     const vetMin = soort === 'voeding' ? Number(ctx.opties.macro_voorstel?.target_fat) || 0 : 0
     const vetLaag = vetMin > 0 ? DAGEN.filter(k => res.week_structure?.[k]?.totals && Number(res.week_structure[k].totals.fat) < vetMin * 0.95) : []
