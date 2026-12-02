@@ -341,6 +341,9 @@ grant execute on function public.get_dm_list_v2(uuid, uuid, integer, integer, in
 --           tag van de ronde-campagne uit.
 -- Stap 3 en 4 zijn gelijk aan v2. De waarschuwing blijft: nooit twee keer op
 -- één ochtend draaien.
+-- SINDS 2 DEC 2026 staat er live één blok bij direct na "begin": aangeroepen met
+-- fee25b17 (deze ronde is op) geeft v3 door aan dm_list_fill_v4. Zie
+-- dm-lijst-v4.sql deel 3. Onderstaande tekst is v3 zonder dat blok (= terugdraaien).
 create or replace function public.dm_list_fill_v3(
   p_coach_id       uuid,
   p_campaign_id    uuid,

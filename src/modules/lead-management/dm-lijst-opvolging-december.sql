@@ -41,6 +41,10 @@
 -- minder dan 50 over gaat de rest terug), maar vult niet uit deze groep aan.
 -- Daarvoor is een vulfunctie nodig met de selectie hieronder (v4) en het nieuwe
 -- campagne-id in de routine. Nog niet gebouwd.
+-- 2 DEC 2026: gebouwd, zie dm-lijst-v4.sql. De routine is niet aangepast: v3 geeft
+-- voor fee25b17 door aan dm_list_fill_v4. Kersten stuurde de 100 van 1 dec onder
+-- 'Week menu' (9415304b…), niet onder c9dcf405; v4 telt daarom elke campagne-tag
+-- sinds 17 nov als DM.
 
 -- ---------------------------------------------------------------------------
 -- Stap A: nieuwe campagne

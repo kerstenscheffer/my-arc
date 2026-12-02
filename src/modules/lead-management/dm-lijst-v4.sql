@@ -299,3 +299,64 @@ end $function$;
 -- Verplaatst leads voor de hele coach, dus niet aanroepbaar vanuit de app.
 revoke all on function public.dm_list_fill_v4(uuid, integer, integer) from public, anon, authenticated;
 grant execute on function public.dm_list_fill_v4(uuid, integer, integer) to service_role;
+
+-- ---------------------------------------------------------------------------
+-- 3. dm_list_fill_v3: doorverwijzing voor de campagne van de tweede ronde
+-- ---------------------------------------------------------------------------
+-- Live gezet op 2 dec 2026 door deze regels direct na "begin" in de bestaande
+-- v3 te zetten (de rest van v3 is ongewijzigd, md5 van de oude body was gelijk
+-- aan dm-lijst-tweede-ronde.sql deel 5). Rechten en instellingen bleven staan.
+-- Terugdraaien = deel 5 van dm-lijst-tweede-ronde.sql opnieuw draaien.
+--
+--   if p_campaign_id = 'fee25b17-793a-4b18-8278-64c767304a99'::uuid then
+--     return query select f.actie, f.gestuurd, f.hersteld, f.teruggezet, f.geplaatst, f.staat_nu
+--                  from dm_list_fill_v4(p_coach_id, p_limit, p_skip_threshold) f;
+--     return;
+--   end if;
+--
+-- Zo gedaan (leest de live functie en voegt alleen het blok in):
+do $do$
+declare v_def text; v_pos int;
+  v_ins text := $ins$  -- 2 dec 2026: de tweede ronde (fee25b17) is op. De routine roept v3 nog met
+  -- dat campagne-id aan; die aanroep gaat door naar dm_list_fill_v4 (selectie
+  -- "ooit gereageerd", zie dm-lijst-v4.sql). Elk ander id: de code hieronder.
+  if p_campaign_id = 'fee25b17-793a-4b18-8278-64c767304a99'::uuid then
+    return query select f.actie, f.gestuurd, f.hersteld, f.teruggezet, f.geplaatst, f.staat_nu
+                 from dm_list_fill_v4(p_coach_id, p_limit, p_skip_threshold) f;
+    return;
+  end if;
+
+$ins$;
+begin
+  select pg_get_functiondef('public.dm_list_fill_v3(uuid,uuid,integer,integer)'::regprocedure) into v_def;
+  if position('dm_list_fill_v4' in v_def) > 0 then return; end if;   -- staat er al in
+  v_pos := position(E'\nbegin\n' in v_def);
+  if v_pos = 0 then raise exception 'begin niet gevonden'; end if;
+  execute left(v_def, v_pos + 6) || v_ins || substr(v_def, v_pos + 7);
+end $do$;
+
+-- ---------------------------------------------------------------------------
+-- 4. Uitkomst en test (2 dec 2026)
+-- ---------------------------------------------------------------------------
+-- 05:31  routine (v3 oud): de 90 van 1 dec allemaal 'dm_gestuurd', terug naar
+--        hun oude kolom (44 Follow up stil, 28 Call afgewezen, 12 3+ Dagen Stil,
+--        6 Latr-flw-up). 0 nieuw geplaatst, kolom leeg.
+-- 07:36  select * from dm_list_fill_v4(coach, 100, 50)  ->  gevuld, 100 geplaatst,
+--        alle 100 groep 1. Over: groep 1 = 91, groep 2 = 87.
+-- 07:45  de 11 mannen die op 1 dec na de DM reageerden met de hand terug in de
+--        kolom, bovenaan (opdracht Kersten: die volgt hij eerst op). Beweging
+--        'dm_lijst', previous_section_* = de kolom waar de routine ze om 05:31
+--        neerzette, position -10..0 (het bord sorteert op position; de 100 staan
+--        op 1..100 en zijn niet aangeraakt). Kolom: 111 man, 11 met een tag van
+--        1 dec. De routine van 3 dec behandelt ze als elke andere lead op de lijst:
+--        opnieuw een DM via de knop = 'dm_gestuurd', anders bij minder dan 50 in
+--        de kolom 'dm_niet_gestuurd'; beide keren terug naar de oude kolom. Stap 5
+--        kiest ze niet opnieuw (DM sinds 1 dec).
+-- Proefrun via de aanroep van de routine (dm_list_fill_v3 met fee25b17), DM's
+-- nagespeeld met tag_lead_campaign, alles teruggedraaid met raise exception:
+--   60 gestuurd, 3 naar stil geschoven  -> gestuurd 60, hersteld 3, teruggezet 40,
+--                                          geplaatst 100 (de 40 + 60 nieuwe)
+--   30 gestuurd                         -> overgeslagen, 70 blijven staan
+--   alles gestuurd, 3 dagen achter elkaar -> 100 (91 groep 1 + 9 groep 2), 78, 0
+-- Let op bij naspelen: lead_campaign_tags heeft één open tag per lead
+-- (lead_campaign_tags_een_open_per_lead); gebruik tag_lead_campaign, geen insert.
