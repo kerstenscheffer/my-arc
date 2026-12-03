@@ -9,7 +9,7 @@
 // mijn-menu/menuRegels.js. PDF: mijn-menu/menuPdf.js. Meting: meet() met pad
 // /mijn-menu, in het Ads-scherm als eigen pagina.
 import { useEffect, useRef, useState } from 'react'
-import { ArrowLeft, ArrowRight, Check, Download, Loader2, RefreshCw, X, Flame, Wheat, Egg, Droplet, List } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Check, Download, Loader2, RefreshCw, Plus, Pencil, Trash2, Flame, Wheat, Egg, Droplet, List } from 'lucide-react'
 import MealCard from '../modules/meal-plan/components/day-schedule/MealCard'
 import db from '../services/DatabaseService'
 import { herkomst, meet } from './challengeTracking'
@@ -82,6 +82,8 @@ function MenuFlow({ m }) {
   })
   // Wat iemand bij "Iets anders?" typt, tot Opslaan (of Volgende).
   const [eigenTekst, setEigenTekst] = useState('')
+  const [eigenOpen, setEigenOpen] = useState(false)
+  const eigenVeld = useRef(null)
   const [gerechten, setGerechten] = useState(null)
   const [cijfers, setCijfers] = useState(null)
   const [week, setWeek] = useState(null)
@@ -131,9 +133,10 @@ function MenuFlow({ m }) {
     doorTimer.current = setTimeout(() => setStap(s => s + 1), 220)
   }
   const wisselLijst = (veld, key) => setAntw(a => ({ ...a, [veld]: a[veld].includes(key) ? a[veld].filter(k => k !== key) : [...a[veld], key] }))
-  // Getypte tekst bewaren als aangetikte pil. Nieuwe regel of komma = meerdere.
+  // Getypte tekst bewaren als eigen rij. Komma = meerdere.
   // Filtert mee via eigenWoorden.js.
   const bewaarEigen = () => {
+    setEigenOpen(false)
     const woorden = eigenTekst.split(/[,;\n]/).map(w => w.trim()).filter(Boolean)
     if (!woorden.length) return
     setAntw(a => {
@@ -143,6 +146,10 @@ function MenuFlow({ m }) {
     })
     setEigenTekst('')
   }
+  const eigenWeg = (w) => setAntw(a => ({ ...a, lustEigen: a.lustEigen.filter(x => x !== w) }))
+  // Leeg nieuw vak; wat er nog stond wordt eerst bewaard.
+  const nogEen = () => { bewaarEigen(); setEigenOpen(true); eigenVeld.current?.focus() }
+  const pasEigenAan = (w) => { bewaarEigen(); eigenWeg(w); setEigenTekst(w); setEigenOpen(true); eigenVeld.current?.focus() }
   const terug = () => { clearTimeout(doorTimer.current); if (stap > 0) setStap(stap - 1) }
 
   const verstuur = async () => {
@@ -252,6 +259,7 @@ function MenuFlow({ m }) {
   const voortgangKleur = `hsl(${Math.round(110 + deel * 32)}, ${Math.round(50 + deel * 30)}%, ${Math.round(64 - deel * 20)}%)`
   const lijst = { doel: DOELEN, activiteit: ACTIVITEIT, maaltijden: MAALTIJDEN, variatie: VARIATIE }[huidig]
   const onbekend = huidig === 'lustniet' && gerechten ? antw.lustEigen.filter(w => !kentWoord(w, gerechten, DIEET)) : []
+  const icoonKnop = { flexShrink: 0, width: 42, height: 42, padding: 0, background: 'transparent', border: 'none', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', touchAction: 'manipulation', WebkitTapHighlightColor: 'transparent' }
   const veldLabel = { fontSize: '0.8rem', fontWeight: 800, color: ZWAK, margin: '0.2rem 0 -0.2rem' }
 
   return (
@@ -321,34 +329,35 @@ function MenuFlow({ m }) {
                   )
                 })}
               </div>
-              <form onSubmit={e => { e.preventDefault(); bewaarEigen() }} style={{ display: 'flex', alignItems: 'flex-end', gap: 8, marginTop: '0.4rem' }}>
-                {/* Enter = nieuwe regel; het vak groeit mee. */}
-                <textarea value={eigenTekst} onChange={e => setEigenTekst(e.target.value)} enterKeyHint="enter" aria-label="Iets anders, elk op een nieuwe regel"
-                  rows={Math.min(8, Math.max(2, eigenTekst.split('\n').length))} placeholder={'Iets anders?\nElk op een nieuwe regel'}
-                  style={{ ...invoer(m), flex: 1, minWidth: 0, borderRadius: 14, lineHeight: 1.45, resize: 'none', display: 'block' }} />
-                <button type="submit" disabled={!eigenTekst.trim()} style={{
-                  ...knopWit(m, !eigenTekst.trim()), width: 'auto', flexShrink: 0, minHeight: m ? 54 : 58, padding: '0 1.2rem', fontSize: '1rem',
-                  ...(eigenTekst.trim() ? { background: CTA_GROEN, color: WIT } : {}),
-                }}>Opslaan</button>
-              </form>
-              {antw.lustEigen.length > 0 && (
-                <div role="status" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
-                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: '0.92rem', fontWeight: 900, color: '#86efac' }}>
-                    <Check size={17} strokeWidth={3.2} /> Opgeslagen
-                  </span>
-                  {antw.lustEigen.map(w => (
-                    <button key={w} type="button" aria-label={`${w} weghalen`} onClick={() => setAntw(a => ({ ...a, lustEigen: a.lustEigen.filter(x => x !== w) }))} style={{
-                      display: 'inline-flex', alignItems: 'center', gap: 6, maxWidth: '100%', padding: '0.6rem 0.95rem', borderRadius: 999, cursor: 'pointer',
-                      fontFamily: 'inherit', fontSize: '0.92rem', fontWeight: 900, border: `1.5px solid ${WIT}`, background: WIT, color: '#000',
-                      overflowWrap: 'anywhere', textAlign: 'left', touchAction: 'manipulation', WebkitTapHighlightColor: 'transparent',
-                    }}>{w} <X size={15} strokeWidth={3} style={{ flexShrink: 0 }} /></button>
-                  ))}
-                  {onbekend.length > 0 && (
-                    <div style={{ width: '100%', fontSize: '0.92rem', fontWeight: 900, color: '#fbbf24', textAlign: 'center', overflowWrap: 'anywhere' }}>
-                      Niet gevonden in de gerechten: {onbekend.join(', ')}. Check even of je het goed hebt getypt.
+              {/* Zoals de doelen in de check-in: elk ding een eigen rij met potlood en
+                  prullenbak, daaronder een plus voor een nieuw vak. */}
+              {antw.lustEigen.map(w => (
+                <div key={w} style={{ display: 'flex', alignItems: 'center', gap: 4, minHeight: m ? 54 : 58, boxSizing: 'border-box', padding: '0.3rem 0.4rem 0.3rem 0.95rem', borderRadius: 14, background: 'rgba(255,255,255,0.12)', border: `1.5px solid ${WIT}` }}>
+                  <Check size={20} strokeWidth={3.4} color="#86efac" style={{ flexShrink: 0 }} />
+                  <div style={{ flex: 1, minWidth: 0, marginLeft: 8, overflowWrap: 'anywhere' }}>
+                    <div style={{ fontSize: m ? '1.05rem' : '1.1rem', fontWeight: 900 }}>{w}</div>
+                    <div style={{ fontSize: '0.85rem', fontWeight: 900, color: onbekend.includes(w) ? '#fbbf24' : '#86efac' }}>
+                      {onbekend.includes(w) ? 'Opgeslagen, maar niet gevonden in de gerechten. Goed getypt?' : 'Opgeslagen'}
                     </div>
-                  )}
+                  </div>
+                  <button type="button" onClick={() => pasEigenAan(w)} aria-label={`${w} aanpassen`} style={icoonKnop}><Pencil size={18} strokeWidth={2.6} color={WIT} /></button>
+                  <button type="button" onClick={() => eigenWeg(w)} aria-label={`${w} verwijderen`} style={icoonKnop}><Trash2 size={18} strokeWidth={2.6} color={WIT} /></button>
                 </div>
+              ))}
+              {(eigenOpen || !!eigenTekst || antw.lustEigen.length === 0) && (
+                <form onSubmit={e => { e.preventDefault(); bewaarEigen() }} style={{ display: 'flex', gap: 8 }}>
+                  <input ref={eigenVeld} value={eigenTekst} onChange={e => setEigenTekst(e.target.value)} autoFocus={eigenOpen} enterKeyHint="done" aria-label="Iets anders"
+                    placeholder={antw.lustEigen.length ? 'Nog iets?' : 'Iets anders?'} style={{ ...invoer(m), flex: 1, minWidth: 0, minHeight: m ? 54 : 58, borderRadius: 14 }} />
+                  <button type="submit" disabled={!eigenTekst.trim()} style={{
+                    ...knopWit(m, !eigenTekst.trim()), width: 'auto', flexShrink: 0, minHeight: m ? 54 : 58, padding: '0 1.2rem', fontSize: '1rem',
+                    ...(eigenTekst.trim() ? { background: CTA_GROEN, color: WIT } : {}),
+                  }}>Opslaan</button>
+                </form>
+              )}
+              {(!!eigenTekst.trim() || (antw.lustEigen.length > 0 && !eigenOpen)) && (
+                <button type="button" onClick={nogEen} style={{ ...knopWit(m), minHeight: m ? 54 : 58, fontSize: '1rem', background: 'transparent', color: WIT, border: '1.5px dashed rgba(255,255,255,0.45)' }}>
+                  <Plus size={20} strokeWidth={3.2} /> Nog iets toevoegen
+                </button>
               )}
             </>
           )}
