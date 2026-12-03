@@ -24,6 +24,15 @@ const portieVan = (rij) => {
 }
 import BarcodeScanner from '../../../client-meal-builder/components/BarcodeScanner'
 
+const decodeHtml = (s) => {
+  if (!s || !s.includes('&')) return s
+  return s
+    .replace(/&amp;/g, '&')
+    .replace(/&#(\d+);/g, (_, n) => String.fromCharCode(parseInt(n, 10)))
+    .replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCharCode(parseInt(h, 16)))
+    .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'")
+}
+
 export default function ScanTab({ db, onSelect, onBack, onClose, isMobile }) {
   const [scanning, setScanning] = useState(true)
   const [manualBarcode, setManualBarcode] = useState('')
@@ -99,10 +108,10 @@ export default function ScanTab({ db, onSelect, onBack, onClose, isMobile }) {
                 const p = d.product
                 const kandidaten = [p.product_name_nl, p.product_name, p.generic_name_nl].filter(Boolean)
                 for (const n of kandidaten) {
-                  const clean = n.replace(/^\d{4,}\s*/, '').replace(/[:\-,;]\s*$/, '').trim()
+                  const clean = decodeHtml(n).replace(/^\d{4,}\s*/, '').replace(/[:\-,;]\s*$/, '').trim()
                   if (clean.length >= 3 && !isNameSuspicious(clean)) { betterName = clean; break }
                 }
-                if (!betterName && p.brands) betterName = p.brands.split(',')[0].trim()
+                if (!betterName && p.brands) betterName = decodeHtml(p.brands.split(',')[0].trim())
               }
             }
           } catch { /* OFF timeout/fail: valt terug op merk of leeg */ }
@@ -153,7 +162,7 @@ export default function ScanTab({ db, onSelect, onBack, onClose, isMobile }) {
             ].filter(Boolean)
 
             for (const name of candidates) {
-              const clean = name.replace(/^\d{4,}\s*/, '').replace(/[:\-,;]\s*$/, '').trim()
+              const clean = decodeHtml(name).replace(/^\d{4,}\s*/, '').replace(/[:\-,;]\s*$/, '').trim()
               if (clean.length >= 3 && !isNameSuspicious(clean)) {
                 bestName = clean
                 break
@@ -162,7 +171,7 @@ export default function ScanTab({ db, onSelect, onBack, onClose, isMobile }) {
 
             // Fallback: brand + last category (most specific)
             if (!bestName || isNameSuspicious(bestName)) {
-              const brand = (p.brands || '').split(',')[0].trim()
+              const brand = decodeHtml((p.brands || '').split(',')[0].trim())
               const categories = (p.categories_tags || [])
                 .map(c => c.replace(/^[a-z]{2}:/, '').replace(/-/g, ' '))
                 .filter(c => c.length > 2 && c.length < 40)
@@ -175,7 +184,7 @@ export default function ScanTab({ db, onSelect, onBack, onClose, isMobile }) {
             }
 
             // Add brand suffix if not already present
-            const brandClean = (p.brands || '').split(',')[0].trim()
+            const brandClean = decodeHtml((p.brands || '').split(',')[0].trim())
             if (bestName && brandClean && !bestName.toLowerCase().includes(brandClean.toLowerCase())) {
               bestName = `${bestName} (${brandClean})`
             }
