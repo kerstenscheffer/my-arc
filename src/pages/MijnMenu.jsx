@@ -19,6 +19,7 @@ import {
   DOELEN, GESLACHT, ACTIVITEIT, MAALTIJDEN, VARIATIE, vasteMomenten, DIEET, LUST_NIET, MOMENT_NAAM, DAGEN,
   berekenDoel, groepeer, maakWeek, wissel, alternatievenVoor, dagTotaal, hoeveel, verwachting, kgTekst, MACRO, aandeel,
 } from './mijn-menu/menuRegels'
+import { kentWoord } from './mijn-menu/eigenWoorden'
 import { maakMenuPdf } from './mijn-menu/menuPdf'
 import { mailPdf } from './leadmagnet/mailPdf'
 
@@ -130,19 +131,15 @@ function MenuFlow({ m }) {
     doorTimer.current = setTimeout(() => setStap(s => s + 1), 220)
   }
   const wisselLijst = (veld, key) => setAntw(a => ({ ...a, [veld]: a[veld].includes(key) ? a[veld].filter(k => k !== key) : [...a[veld], key] }))
-  // Getypte tekst bewaren als aangetikte pil. Komma = meerdere. Staat het al
-  // tussen de knoppen ("zalm"), dan gaat die knop aan.
+  // Getypte tekst bewaren als aangetikte pil. Nieuwe regel of komma = meerdere.
+  // Filtert mee via eigenWoorden.js.
   const bewaarEigen = () => {
     const woorden = eigenTekst.split(/[,;\n]/).map(w => w.trim()).filter(Boolean)
     if (!woorden.length) return
     setAntw(a => {
-      const lustNiet = [...a.lustNiet], lustEigen = [...a.lustEigen]
-      for (const w of woorden) {
-        const knop = LUST_NIET.find(l => l.label.toLowerCase() === w.toLowerCase())
-        if (knop) { if (!lustNiet.includes(knop.key)) lustNiet.push(knop.key) }
-        else if (!lustEigen.some(x => x.toLowerCase() === w.toLowerCase())) lustEigen.push(w)
-      }
-      return { ...a, lustNiet, lustEigen }
+      const lustEigen = [...a.lustEigen]
+      for (const w of woorden) if (!lustEigen.some(x => x.toLowerCase() === w.toLowerCase())) lustEigen.push(w)
+      return { ...a, lustEigen }
     })
     setEigenTekst('')
   }
@@ -155,7 +152,7 @@ function MenuFlow({ m }) {
       const data = gerechten || await haalGerechten()
       const c = berekenDoel(antw)
       if (!c) throw new Error('cijfers ontbreken')
-      const groepen = groepeer(data, { dieet: antw.dieet, lustNiet: antw.lustNiet })
+      const groepen = groepeer(data, { dieet: antw.dieet, lustNiet: antw.lustNiet, lustEigen: antw.lustEigen })
       groepenRef.current = groepen
       const w = maakWeek(groepen, c, antw.maaltijden, antw.email.trim().toLowerCase(), antw.variatie)
 
@@ -254,6 +251,7 @@ function MenuFlow({ m }) {
   const deel = TOTAAL > 1 ? (nummer - 1) / (TOTAAL - 1) : 1
   const voortgangKleur = `hsl(${Math.round(110 + deel * 32)}, ${Math.round(50 + deel * 30)}%, ${Math.round(64 - deel * 20)}%)`
   const lijst = { doel: DOELEN, activiteit: ACTIVITEIT, maaltijden: MAALTIJDEN, variatie: VARIATIE }[huidig]
+  const onbekend = huidig === 'lustniet' && gerechten ? antw.lustEigen.filter(w => !kentWoord(w, gerechten, DIEET)) : []
   const veldLabel = { fontSize: '0.8rem', fontWeight: 800, color: ZWAK, margin: '0.2rem 0 -0.2rem' }
 
   return (
@@ -323,9 +321,11 @@ function MenuFlow({ m }) {
                   )
                 })}
               </div>
-              <form onSubmit={e => { e.preventDefault(); bewaarEigen() }} style={{ display: 'flex', gap: 8, marginTop: '0.4rem' }}>
-                <input value={eigenTekst} onChange={e => setEigenTekst(e.target.value)} enterKeyHint="done" aria-label="Iets anders"
-                  placeholder="Iets anders?" style={{ ...invoer(m), flex: 1, minWidth: 0, minHeight: m ? 54 : 58, borderRadius: 14 }} />
+              <form onSubmit={e => { e.preventDefault(); bewaarEigen() }} style={{ display: 'flex', alignItems: 'flex-end', gap: 8, marginTop: '0.4rem' }}>
+                {/* Enter = nieuwe regel; het vak groeit mee. */}
+                <textarea value={eigenTekst} onChange={e => setEigenTekst(e.target.value)} enterKeyHint="enter" aria-label="Iets anders, elk op een nieuwe regel"
+                  rows={Math.min(8, Math.max(2, eigenTekst.split('\n').length))} placeholder={'Iets anders?\nElk op een nieuwe regel'}
+                  style={{ ...invoer(m), flex: 1, minWidth: 0, borderRadius: 14, lineHeight: 1.45, resize: 'none', display: 'block' }} />
                 <button type="submit" disabled={!eigenTekst.trim()} style={{
                   ...knopWit(m, !eigenTekst.trim()), width: 'auto', flexShrink: 0, minHeight: m ? 54 : 58, padding: '0 1.2rem', fontSize: '1rem',
                   ...(eigenTekst.trim() ? { background: CTA_GROEN, color: WIT } : {}),
@@ -343,6 +343,11 @@ function MenuFlow({ m }) {
                       overflowWrap: 'anywhere', textAlign: 'left', touchAction: 'manipulation', WebkitTapHighlightColor: 'transparent',
                     }}>{w} <X size={15} strokeWidth={3} style={{ flexShrink: 0 }} /></button>
                   ))}
+                  {onbekend.length > 0 && (
+                    <div style={{ width: '100%', fontSize: '0.92rem', fontWeight: 900, color: '#fbbf24', textAlign: 'center', overflowWrap: 'anywhere' }}>
+                      Niet gevonden in de gerechten: {onbekend.join(', ')}. Check even of je het goed hebt getypt.
+                    </div>
+                  )}
                 </div>
               )}
             </>

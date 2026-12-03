@@ -11,6 +11,7 @@
 //      blik) op hele stuks, lepels op halve. Groente en fruit gaan niet
 //      omlaag (volume). Het restverschil komt uit de grootste gram-component
 //      (rijst, kwark, kip …), zodat het gerecht op zijn doel uitkomt.
+import { eigenRegels } from './eigenWoorden.js'
 
 export const DOELEN = [
   { key: 'vetverlies', label: 'Vet verliezen' },
@@ -123,8 +124,9 @@ export function magGerecht(g, { dieet = [], lustNiet = [] }) {
 export const WEEK_MIN = 7
 export function groepeer(maaltijden, filters) {
   const per = {}
+  const eigen = eigenRegels(filters.lustEigen, maaltijden, DIEET)
   for (const g of maaltijden) {
-    if (!magGerecht(g, filters)) continue
+    if (!magGerecht(g, filters) || eigen.some(r => r(g))) continue
     const m = (per[g.moment] ||= { kern: new Map(), reserve: new Map() })
     const map = g.kern ? m.kern : m.reserve
     if (!map.has(g.naam)) map.set(g.naam, [])
