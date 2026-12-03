@@ -9,7 +9,7 @@
 // mijn-menu/menuRegels.js. PDF: mijn-menu/menuPdf.js. Meting: meet() met pad
 // /mijn-menu, in het Ads-scherm als eigen pagina.
 import { useEffect, useRef, useState } from 'react'
-import { ArrowLeft, ArrowRight, Check, Download, Loader2, RefreshCw, Flame, Wheat, Egg, Droplet, List } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Check, Download, Loader2, RefreshCw, X, Flame, Wheat, Egg, Droplet, List } from 'lucide-react'
 import MealCard from '../modules/meal-plan/components/day-schedule/MealCard'
 import db from '../services/DatabaseService'
 import { herkomst, meet } from './challengeTracking'
@@ -77,8 +77,10 @@ function MenuFlow({ m }) {
   const [stap, setStap] = useState(0)
   const [antw, setAntw] = useState({
     doel: null, geslacht: 'man', leeftijd: '', lengte: '', gewicht: '', activiteit: null, maaltijden: null, variatie: null,
-    dieet: [], lustNiet: [], lust_eigen: '', ...bewaardeGegevens(),
+    dieet: [], lustNiet: [], lustEigen: [], ...bewaardeGegevens(),
   })
+  // Wat iemand bij "Iets anders?" typt, tot Opslaan (of Volgende).
+  const [eigenTekst, setEigenTekst] = useState('')
   const [gerechten, setGerechten] = useState(null)
   const [cijfers, setCijfers] = useState(null)
   const [week, setWeek] = useState(null)
@@ -128,6 +130,22 @@ function MenuFlow({ m }) {
     doorTimer.current = setTimeout(() => setStap(s => s + 1), 220)
   }
   const wisselLijst = (veld, key) => setAntw(a => ({ ...a, [veld]: a[veld].includes(key) ? a[veld].filter(k => k !== key) : [...a[veld], key] }))
+  // Getypte tekst bewaren als aangetikte pil. Komma = meerdere. Staat het al
+  // tussen de knoppen ("zalm"), dan gaat die knop aan.
+  const bewaarEigen = () => {
+    const woorden = eigenTekst.split(/[,;\n]/).map(w => w.trim()).filter(Boolean)
+    if (!woorden.length) return
+    setAntw(a => {
+      const lustNiet = [...a.lustNiet], lustEigen = [...a.lustEigen]
+      for (const w of woorden) {
+        const knop = LUST_NIET.find(l => l.label.toLowerCase() === w.toLowerCase())
+        if (knop) { if (!lustNiet.includes(knop.key)) lustNiet.push(knop.key) }
+        else if (!lustEigen.some(x => x.toLowerCase() === w.toLowerCase())) lustEigen.push(w)
+      }
+      return { ...a, lustNiet, lustEigen }
+    })
+    setEigenTekst('')
+  }
   const terug = () => { clearTimeout(doorTimer.current); if (stap > 0) setStap(stap - 1) }
 
   const verstuur = async () => {
@@ -144,7 +162,7 @@ function MenuFlow({ m }) {
       const doelLabel = DOELEN.find(d => d.key === antw.doel)?.label
       const dieet = DIEET.filter(d => antw.dieet.includes(d.key)).map(d => d.label).join(', ')
       const lustNiet = LUST_NIET.filter(l => antw.lustNiet.includes(l.key)).map(l => l.label).join(', ')
-      const eigen = antw.lust_eigen.trim()
+      const eigen = antw.lustEigen.join(', ')
       const activiteit = ACTIVITEIT.find(a => a.key === antw.activiteit)?.label
       const variatie = VARIATIE.find(v => v.key === antw.variatie)?.label
       const u = utm.current || {}
@@ -305,8 +323,28 @@ function MenuFlow({ m }) {
                   )
                 })}
               </div>
-              <input value={antw.lust_eigen} onChange={e => setAntw(a => ({ ...a, lust_eigen: e.target.value }))}
-                placeholder="Iets anders? (mag leeg)" style={{ ...invoer(m), minHeight: m ? 54 : 58, borderRadius: 14, marginTop: '0.4rem' }} />
+              <form onSubmit={e => { e.preventDefault(); bewaarEigen() }} style={{ display: 'flex', gap: 8, marginTop: '0.4rem' }}>
+                <input value={eigenTekst} onChange={e => setEigenTekst(e.target.value)} enterKeyHint="done" aria-label="Iets anders"
+                  placeholder="Iets anders?" style={{ ...invoer(m), flex: 1, minWidth: 0, minHeight: m ? 54 : 58, borderRadius: 14 }} />
+                <button type="submit" disabled={!eigenTekst.trim()} style={{
+                  ...knopWit(m, !eigenTekst.trim()), width: 'auto', flexShrink: 0, minHeight: m ? 54 : 58, padding: '0 1.2rem', fontSize: '1rem',
+                  ...(eigenTekst.trim() ? { background: CTA_GROEN, color: WIT } : {}),
+                }}>Opslaan</button>
+              </form>
+              {antw.lustEigen.length > 0 && (
+                <div role="status" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: '0.92rem', fontWeight: 900, color: '#86efac' }}>
+                    <Check size={17} strokeWidth={3.2} /> Opgeslagen
+                  </span>
+                  {antw.lustEigen.map(w => (
+                    <button key={w} type="button" aria-label={`${w} weghalen`} onClick={() => setAntw(a => ({ ...a, lustEigen: a.lustEigen.filter(x => x !== w) }))} style={{
+                      display: 'inline-flex', alignItems: 'center', gap: 6, maxWidth: '100%', padding: '0.6rem 0.95rem', borderRadius: 999, cursor: 'pointer',
+                      fontFamily: 'inherit', fontSize: '0.92rem', fontWeight: 900, border: `1.5px solid ${WIT}`, background: WIT, color: '#000',
+                      overflowWrap: 'anywhere', textAlign: 'left', touchAction: 'manipulation', WebkitTapHighlightColor: 'transparent',
+                    }}>{w} <X size={15} strokeWidth={3} style={{ flexShrink: 0 }} /></button>
+                  ))}
+                </div>
+              )}
             </>
           )}
 
@@ -321,7 +359,7 @@ function MenuFlow({ m }) {
           </button>
         )}
         {(huidig === 'dieet' || huidig === 'lustniet') && (
-          <button onClick={() => volgende(huidig)} style={{ ...knopWit(m), marginTop: '1.4rem' }}>
+          <button onClick={() => { if (huidig === 'lustniet') bewaarEigen(); volgende(huidig) }} style={{ ...knopWit(m), marginTop: '1.4rem' }}>
             Volgende <ArrowRight size={22} strokeWidth={2.6} />
           </button>
         )}
