@@ -34,11 +34,16 @@
 --   Dat is 'Week menu' (9415304b…, 1 dec 05:50). v4 heeft geen eigen campagne
 --   nodig: maak er dus geen aan, anders springt de knop naar die nieuwe.
 --
+-- SINDS 3 DEC 2026 geeft dm_list_fill_v4 live door aan dm_list_fill_v5 (blok
+-- direct na "begin", zie dm-lijst-v5.sql). Wie na een DM reageert gaat naar
+-- Gesprek insta en komt nooit meer in de kolom; get_dm_list_v5 vervangt
+-- get_dm_list_v4 als selectie. Onderstaande tekst is v4 zonder dat blok.
+--
 -- VALKUILEN (blijven gelden)
 --   Nooit twee keer op één ochtend draaien en geen pg_cron naast de routine.
---   Wie na de DM reageerde en in de kolom bleef staan gaat in stap 1 als
---   'dm_gestuurd' terug naar zijn oude kolom, ook als dat een stil-kolom is
---   (gelijk aan v3; 2 dec: 6 van de 11). Waar die heen moeten is nog niet besloten.
+--   Opgelost in v5 (3 dec): wie na de DM reageerde en in de kolom bleef staan ging
+--   in stap 1 als 'dm_gestuurd' terug naar zijn oude kolom, ook een stil-kolom
+--   (2 dec: 6 van de 11). Reageerders gaan nu naar Gesprek insta.
 --
 -- Stand opvragen:
 --   select groep, count(*) from get_dm_list_v4('5a0135ac-3188-499d-8682-ed6a179e5541', 100000) group by 1;
@@ -348,7 +353,8 @@ end $do$;
 --        'dm_lijst', previous_section_* = de kolom waar de routine ze om 05:31
 --        neerzette, position -10..0 (het bord sorteert op position; de 100 staan
 --        op 1..100 en zijn niet aangeraakt). Kolom: 111 man, 11 met een tag van
---        1 dec. De routine van 3 dec behandelt ze als elke andere lead op de lijst:
+--        1 dec. DIT WAS FOUT (Kersten, 3 dec): reageerders horen in Gesprek insta
+--        en nooit in deze kolom. Rechtgezet en dichtgezet in dm-lijst-v5.sql. De routine van 3 dec behandelt ze als elke andere lead op de lijst:
 --        opnieuw een DM via de knop = 'dm_gestuurd', anders bij minder dan 50 in
 --        de kolom 'dm_niet_gestuurd'; beide keren terug naar de oude kolom. Stap 5
 --        kiest ze niet opnieuw (DM sinds 1 dec).

@@ -513,3 +513,32 @@ grant execute on function public.dm_vandaag_is_reageerder(uuid, timestamptz) to 
 
 revoke all on function public.get_dm_list_v5(uuid, integer, timestamptz, timestamptz, integer) from public, anon;
 grant execute on function public.get_dm_list_v5(uuid, integer, timestamptz, timestamptz, integer) to authenticated, service_role;
+
+-- ---------------------------------------------------------------------------
+-- 8. Uitkomst en test (3 dec 2026, 14:40)
+-- ---------------------------------------------------------------------------
+-- Eenmalig, echt: de 11 reageerders van 1 dec uit DM vandaag naar Gesprek insta
+--   select dm_vandaag_reageerder_weg(lead_id, null)   -- outcome leeg, zoals het bord
+-- bartvanderweken, geralddraaijer, jeroendruppers, martijnm040, mauricem91,
+-- nobbyjanssen, raymondvanelburg, remco73zw, robbert5934, stephann_93, yowi.janssen.
+-- Kolom 108 -> 97 (de 100 van 2 dec 07:36 min 3 die Kersten die middag zelf
+-- verwijderde). Niemand stond op een andere kaart al verder in het bord.
+-- Nagelezen: 0 reageerders in de kolom, 0 met een DM sinds 17 nov van vóór de
+-- plaatsing, de 97 onaangeroerd (zelfde moved_at, position 1..100).
+--
+-- Proefruns in dezelfde aanroep, teruggedraaid met een subtransactie
+-- (begin ... raise exception using errcode 'P9999' ... exception when sqlstate
+-- 'P9999'), DM's nagespeeld met tag_lead_campaign:
+--   routine terwijl de 11 er nog stonden -> stap 0: 11 naar Gesprek insta
+--                                           ('dm_reactie'), 0 terug naar de oude kolom
+--   DM + daarna +1                       -> direct in Gesprek insta, 1 rij
+--   die man met SQL terug in de kolom    -> blijft in Gesprek insta
+--   +1 en -1 (misklik)                   -> mag in de kolom staan
+--   +1 zonder DM                         -> blijft in de kolom
+--   iedereen DM, 2 reageren, routine     -> gestuurd 99, geplaatst 100 (87 groep 1,
+--                                           13 groep 2), 0 reageerders in de kolom
+-- Stand get_dm_list_v5: groep 1 = 91, groep 2 = 85.
+-- Niet getest: een +1 vanaf het bord zelf (ingelogd als coach). De triggers
+-- draaien als eigenaar (security definer), net als tag_lead_campaign; het bord
+-- luistert al live naar lead_section_items en zet de kaart dan zelf om.
+-- De uitvoerbestanden van die dag: ~/Gino/dm-vandaag/.

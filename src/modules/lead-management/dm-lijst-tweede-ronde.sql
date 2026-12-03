@@ -344,6 +344,8 @@ grant execute on function public.get_dm_list_v2(uuid, uuid, integer, integer, in
 -- SINDS 2 DEC 2026 staat er live één blok bij direct na "begin": aangeroepen met
 -- fee25b17 (deze ronde is op) geeft v3 door aan dm_list_fill_v4. Zie
 -- dm-lijst-v4.sql deel 3. Onderstaande tekst is v3 zonder dat blok (= terugdraaien).
+-- SINDS 3 DEC 2026 geeft v4 op zijn beurt door aan dm_list_fill_v5: wie na een DM
+-- reageert gaat naar Gesprek insta en komt nooit meer in de kolom (dm-lijst-v5.sql).
 create or replace function public.dm_list_fill_v3(
   p_coach_id       uuid,
   p_campaign_id    uuid,
