@@ -542,3 +542,29 @@ grant execute on function public.get_dm_list_v5(uuid, integer, timestamptz, time
 -- draaien als eigenaar (security definer), net als tag_lead_campaign; het bord
 -- luistert al live naar lead_section_items en zet de kaart dan zelf om.
 -- De uitvoerbestanden van die dag: ~/Gino/dm-vandaag/.
+
+-- ---------------------------------------------------------------------------
+-- 9. 4 dec 2026: groep 1 is op, en wat "echt nieuw" is
+-- ---------------------------------------------------------------------------
+-- Kersten vroeg om "echt 100 nieuwe". De routine had om 05:31 100 uit groep 1
+-- geplaatst (0 tags sinds 17 nov), maar 14 hoorden er niet:
+--   11  mannen van het call-voorstel van 19-20 nov. Dat is met de hand in Instagram
+--       gestuurd en heeft dus geen tag; het enige spoor is dm_lijst_overslaan. Hun
+--       "tot" (3 dec) was net verlopen en door hun recente reactie stonden ze op
+--       positie 1 t/m 11.
+--    3  leads uit mei 2026 met een voornaam als first_name (danny, Dylan, dirkjan).
+--       De regex '^[a-z0-9._]+$' laat die door, de DM-knop opent dan een vreemd profiel.
+-- Met de hand via execute_sql, zelfde vorm als stap 4 (outcome 'dm_niet_gestuurd',
+-- niets als verstuurd gelogd): die 14 terug naar previous_section_id. Daarnaast:
+--   update dm_lijst_overslaan set tot = '2026-12-31' ...  (de 25 van het call-voorstel)
+--   insert into dm_lijst_overslaan ... tot '2027-12-31'   (danny, Dylan, dirkjan, victor,
+--                                                          Marcootje: geen bruikbare naam)
+-- Kolom daarna 86; get_dm_list_v5: groep 1 = 0, groep 2 = 85.
+--
+-- LET OP voor de volgende vulling
+--   Een DM met de hand (call-voorstel) telt voor Kersten ook als DM. Zet zo iemand in
+--   dm_lijst_overslaan en kijk bij elke vulvraag welke rijen daar net verlopen zijn:
+--   die staan de ochtend erna bovenaan.
+--   Groep 2 (DM 19-30 nov, niet gereageerd) is in zijn woorden niet nieuw. v5 plaatst
+--   ze nog wel zodra groep 1 leeg is (ma 7 dec). Zijn keuze voor de volgende groep
+--   stond op 4 dec open; pas de selectie pas aan als hij gekozen heeft.
