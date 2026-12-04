@@ -26,6 +26,10 @@ const PLEK_SLEUTEL = 'gino_timer_vak_plek'
 const BREEDTE_SLEUTEL = 'gino_timer_vak_breedte'
 const BREED = 340
 const TAAK_MIN = 110
+// Grootte (hoek linksonder slepen, 4 dec 2026): alles schaalt mee in dezelfde verhouding.
+const GROOT_SLEUTEL = 'gino_timer_vak_groot'
+const GROOT_MIN = 0.6, GROOT_MAX = 2.5
+const leesGroot = () => { try { const g = Number(localStorage.getItem(GROOT_SLEUTEL)); return g >= GROOT_MIN && g <= GROOT_MAX ? g : 1 } catch { return 1 } }
 const leesBreedte = () => { try { const b = Number(localStorage.getItem(BREEDTE_SLEUTEL)); return b > 0 ? b : null } catch { return null } }
 const RAND = 8
 const TIK = { minWidth: 44, minHeight: 44, border: 'none', background: 'transparent', color: WIT, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 0, fontFamily: 'inherit', touchAction: 'manipulation', WebkitTapHighlightColor: 'transparent', flexShrink: 0 }
@@ -47,6 +51,7 @@ function TimerVak({ timer }) {
   const maat = klein ? 168 : 208
   const [plek, setPlek] = useState(leesPlek)
   const [eigenBreedte, setEigenBreedte] = useState(leesBreedte)
+  const [groot, setGroot] = useState(leesGroot)
   const [bezig, setBezig] = useState(false)
   const [mislukt, setMislukt] = useState(false)
   const [bevestig, setBevestig] = useState(false)
@@ -76,8 +81,9 @@ function TimerVak({ timer }) {
       } else {
         nodig = Math.max(0, ...kids.map(k => (k.dataset.taak ? 0 : k.scrollWidth)))
       }
-      const schaal = nodig > ruimte + 1 ? Math.max(0.45, ruimte / nodig) : 1
-      if (schaal < 1) {
+      // groot = gekozen grootte; past het dan niet, dan krimpt het verder.
+      const schaal = nodig * groot > ruimte + 1 ? Math.max(0.3, ruimte / nodig) : groot
+      if (schaal !== 1) {
         // px in plaats van %: px schaalt in elke browser netjes mee met zoom.
         rij.style.zoom = String(schaal)
         rij.style.width = `${ruimte / schaal}px`
@@ -140,7 +146,7 @@ function TimerVak({ timer }) {
     let laatste = null
     const beweeg = (ev) => {
       ev.preventDefault()
-      laatste = Math.round(Math.max(maat, Math.min(r.width + ev.clientX - sx, window.innerWidth - r.left - RAND)))
+      laatste = Math.round(Math.max(maat * groot, Math.min(r.width + ev.clientX - sx, window.innerWidth - r.left - RAND)) / groot)
       setEigenBreedte(laatste)
     }
     const klaar = () => {
@@ -153,12 +159,54 @@ function TimerVak({ timer }) {
     window.addEventListener('pointerup', klaar)
     window.addEventListener('pointercancel', klaar)
   }
+  // Hoek linksonder slepen: groter (naar links/omlaag) of kleiner, beide
+  // richtingen tegelijk. De rechterbovenhoek blijft staan.
+  const startGroot = (e) => {
+    e.stopPropagation()
+    if (e.pointerType === 'mouse' && e.button !== 0) return
+    const el = vakRef.current
+    if (!el) return
+    e.preventDefault()
+    const r = el.getBoundingClientRect()
+    const g0 = groot
+    const sx = e.clientX, sy = e.clientY
+    let laatste = null
+    const beweeg = (ev) => {
+      ev.preventDefault()
+      const d = ((sx - ev.clientX) + (ev.clientY - sy)) / 2
+      let g = g0 * (r.width + d) / r.width
+      g = Math.max(GROOT_MIN, Math.min(GROOT_MAX, g))
+      // Niet breder dan er links van de rechterkant ruimte is.
+      g = Math.min(g, g0 * (r.right - RAND) / r.width)
+      laatste = Math.round(g * 100) / 100
+      const nieuwePlek = { x: r.right - r.width * (laatste / g0), y: r.top }
+      setGroot(laatste)
+      setPlek(nieuwePlek)
+    }
+    const klaar = () => {
+      window.removeEventListener('pointermove', beweeg)
+      window.removeEventListener('pointerup', klaar)
+      window.removeEventListener('pointercancel', klaar)
+      if (laatste) {
+        try { localStorage.setItem(GROOT_SLEUTEL, String(laatste)) } catch { /* privémodus */ }
+        const el2 = vakRef.current
+        if (el2) {
+          const r2 = el2.getBoundingClientRect()
+          try { localStorage.setItem(PLEK_SLEUTEL, JSON.stringify({ x: r2.left, y: r2.top })) } catch { /* privémodus */ }
+        }
+      }
+    }
+    window.addEventListener('pointermove', beweeg, { passive: false })
+    window.addEventListener('pointerup', klaar)
+    window.addEventListener('pointercancel', klaar)
+  }
   // Dubbelklik: terug naar standaardplek en -maat.
   const terug = (e) => {
     if (e.target.closest('button')) return
     setPlek(null)
     setEigenBreedte(null)
-    try { localStorage.removeItem(PLEK_SLEUTEL); localStorage.removeItem(BREEDTE_SLEUTEL) } catch { /* privémodus */ }
+    setGroot(1)
+    try { localStorage.removeItem(PLEK_SLEUTEL); localStorage.removeItem(BREEDTE_SLEUTEL); localStorage.removeItem(GROOT_SLEUTEL) } catch { /* privémodus */ }
   }
 
   const stop = () => { const s = timer.stand; timer.sluit(); rondAf(s) }
@@ -179,8 +227,9 @@ function TimerVak({ timer }) {
   const pct = stand.totaal ? Math.max(0, Math.min(1, rest / stand.totaal)) : 0
   const vast = plek ? binnenScherm(plek, maatRef.current) : null
   const tijd = klok(rest)
-  const breedte = Math.max(maat, Math.min(eigenBreedte || maat, window.innerWidth - 2 * RAND))
-  const breed = breedte >= BREED
+  const basis = Math.max(maat, eigenBreedte || maat)
+  const breedte = Math.min(basis * groot, window.innerWidth - 2 * RAND)
+  const breed = basis >= BREED
   const cijfer = klein
     ? (tijd.length > 5 ? '2rem' : '2.9rem')
     : (tijd.length > 5 ? '2.5rem' : '3.6rem')
@@ -192,8 +241,8 @@ function TimerVak({ timer }) {
         position: 'fixed', zIndex: BOVENAAN,
         ...(vast ? { left: vast.x, top: vast.y } : { right: 16, top: 'calc(env(safe-area-inset-top, 0px) + 84px)' }),
         width: breedte, boxSizing: 'border-box',
-        padding: breed ? '8px 18px 8px 20px' : '12px 12px 6px',
-        background: 'rgba(8,8,8,0.96)', border: `1.5px solid ${af ? GROEN : 'rgba(255,255,255,0.16)'}`, borderRadius: 22,
+        padding: (breed ? [8, 18, 8, 20] : [12, 12, 6, 12]).map(p => `${Math.round(p * groot)}px`).join(' '),
+        background: 'rgba(8,8,8,0.96)', border: `1.5px solid ${af ? GROEN : 'rgba(255,255,255,0.16)'}`, borderRadius: Math.round(22 * groot),
         boxShadow: '0 18px 48px rgba(0,0,0,0.7)', color: WIT, overflow: 'hidden',
         cursor: 'grab', userSelect: 'none', WebkitUserSelect: 'none', touchAction: 'none', fontFamily: 'inherit',
       }}>
@@ -247,6 +296,12 @@ function TimerVak({ timer }) {
           <span aria-hidden style={{ position: 'absolute', left: 0, bottom: 0, height: 4, width: `${pct * 100}%`, background: WIT, opacity: gepauzeerd ? 0.4 : 1, transition: 'width 1s linear' }} />
         </>
       )}
+      {/* Greep hoek linksonder: groter of kleiner in dezelfde verhouding */}
+      <span aria-hidden onPointerDown={startGroot} onDoubleClick={e => e.stopPropagation()} title="Slepen: groter of kleiner" style={{
+        position: 'absolute', left: 0, bottom: 0, width: 22, height: 22, cursor: 'nesw-resize', touchAction: 'none', zIndex: 2,
+      }}>
+        <span style={{ position: 'absolute', left: 5, bottom: 5, width: 9, height: 9, borderLeft: '2.5px solid rgba(255,255,255,0.35)', borderBottom: '2.5px solid rgba(255,255,255,0.35)', borderBottomLeftRadius: 3 }} />
+      </span>
       {/* Greep rechterrand: horizontaal uitrekken */}
       <span aria-hidden onPointerDown={startRek} onDoubleClick={e => e.stopPropagation()} style={{
         position: 'absolute', top: 0, right: 0, bottom: 0, width: 14, cursor: 'ew-resize', touchAction: 'none',

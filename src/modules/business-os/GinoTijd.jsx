@@ -23,6 +23,8 @@ import { useEffect, useMemo, useState } from 'react'
 import { ArrowLeft } from 'lucide-react'
 import { supabase } from '../../lib/supabase'
 import { colors } from '../../ui/tokens'
+// Met extensie: ginoTimer.js en GinoTimer.jsx botsen anders op macOS.
+import { useLopendeTimer } from './ginoTimer.js'
 
 const G = colors.success
 // Volgorde per kleur: paars, oranje, grijs, geel, overig.
@@ -235,8 +237,10 @@ function Tijdlijn({ dag, urenData, agenda, totaal, focusSoort }) {
 }
 
 // Timer-sessies van één dag: tijd, taak, gewerkt van gepland, afgevinkt.
-function TimerLijst({ sessies }) {
-  if (!sessies?.length) return null
+function TimerLijst({ sessies, dag }) {
+  const lopend = useLopendeTimer()
+  const nuHier = lopend && nlDag(lopend.start) <= dag && dag <= nlDag(lopend.nu) ? lopend : null
+  if (!sessies?.length && !nuHier) return null
   const gewerkt = sessies.reduce((a, x) => a + (x.gewerkt_min || 0), 0)
   const af = sessies.filter(x => x.afgevinkt).length
   return (
@@ -245,6 +249,13 @@ function TimerLijst({ sessies }) {
         <span style={{ fontSize: 14, fontWeight: 900, color: '#fff' }}>Met de timer</span>
         <span style={{ fontSize: 13, fontWeight: 800, color: '#fff', fontVariantNumeric: 'tabular-nums' }}>{uren(gewerkt)} · {af}/{sessies.length} af</span>
       </div>
+      {nuHier && (
+        <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, minWidth: 0 }}>
+          <span style={{ fontSize: 12.5, fontWeight: 800, color: G, whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>{nlTijd(nuHier.start)}–nu</span>
+          <span style={{ flex: 1, minWidth: 0, fontSize: 12.5, fontWeight: 800, color: '#fff', overflowWrap: 'anywhere' }}>{nuHier.gepauzeerd ? '⏸ ' : '● '}{nuHier.titel}</span>
+          <span style={{ fontSize: 12, fontWeight: 800, color: G, whiteSpace: 'nowrap' }}>{nuHier.gepauzeerd ? 'gepauzeerd' : 'bezig'}</span>
+        </div>
+      )}
       {sessies.map(x => (
         <div key={x.id} style={{ display: 'flex', alignItems: 'baseline', gap: 8, minWidth: 0 }}>
           <span style={{ fontSize: 12.5, fontWeight: 800, color: '#fff', whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>{nlTijd(x.start_at)}–{nlTijd(x.eind_at)}</span>
@@ -301,7 +312,7 @@ function TijdDag({ dag, focusSoort, isMobile, onTerug }) {
       ) : som.totaal > 0 ? (
         <>
           <TijdStats som={som} focusSoort={focusSoort} isMobile={isMobile} />
-          <TimerLijst sessies={stand.sessies} />
+          <TimerLijst sessies={stand.sessies} dag={dag} />
           <Tijdlijn dag={dag} urenData={stand.tijd.uren || []} agenda={stand.agenda} totaal={som.totaal} focusSoort={focusSoort} />
           {stand.agendaFout && <div style={rustig}>De agenda kon niet laden.</div>}
           {!stand.agendaFout && stand.agenda.length === 0 && <div style={rustig}>Geen afspraken in de agenda.</div>}
@@ -309,7 +320,7 @@ function TijdDag({ dag, focusSoort, isMobile, onTerug }) {
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 16, minWidth: 0 }}>
           <div style={rustig}>{stand.tijdFout ? 'De gemeten tijd van deze dag kon niet laden.' : 'Geen gemeten tijd op deze dag.'}</div>
-          <TimerLijst sessies={stand.sessies} />
+          <TimerLijst sessies={stand.sessies} dag={dag} />
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8, minWidth: 0 }}>
             <span style={{ fontSize: 14, fontWeight: 900, color: '#fff' }}>Agenda</span>
             {stand.agenda.map(e => <Afspraak key={e.id} e={e} />)}
@@ -377,6 +388,7 @@ function maakBlokken(perUur) {
 function WeekAgenda({ dagen, focusSoort, focusDag, isMobile, onKiesDag }) {
   const keys = useMemo(() => dagen.map(iso), [dagen])
   const [stand, setStand] = useState(null)
+  const lopend = useLopendeTimer()
   useEffect(() => {
     let weg = false
     const start = nlMiddernacht(keys[0]).toISOString()
@@ -580,6 +592,26 @@ function WeekAgenda({ dagen, focusSoort, focusDag, isMobile, onKiesDag }) {
                     </div>
                   )
                 })}
+
+                {/* Timer die nu loopt: groen omlijnd, groeit mee tot nu */}
+                {lopend && (() => {
+                  const d0 = nlMiddernacht(c.k).getTime(), d1 = nlMiddernacht(volgendeDag(c.k)).getTime()
+                  if (lopend.nu <= d0 || lopend.start >= d1) return null
+                  const a = Math.max(AG_VAN * 60, (Math.max(lopend.start, d0) - d0) / 60000)
+                  const b = Math.min(AG_TOT * 60, (Math.min(lopend.nu, d1) - d0) / 60000)
+                  if (b <= a) return null
+                  const top = y(a), hoog = Math.max(y(b) - top, 14)
+                  return (
+                    <div title={`Nu bezig: ${lopend.titel} (sinds ${nlTijd(lopend.start)})`} style={{
+                      position: 'absolute', top, height: hoog, right: 2, width: '46%', zIndex: 5, boxSizing: 'border-box',
+                      border: `1.5px solid ${G}`, borderRadius: 6, background: `${G}26`, overflow: 'hidden',
+                    }}>
+                      <span style={{ display: 'block', padding: '1px 4px', fontSize: 10, fontWeight: 900, lineHeight: 1.2, color: '#fff', whiteSpace: hoog >= 28 ? 'normal' : 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                        {lopend.gepauzeerd ? '⏸ ' : '● '}{lopend.titel}
+                      </span>
+                    </div>
+                  )
+                })()}
 
                 {/* Timersessies: wit omlijnd blok rechts in de kolom met de taak */}
                 {c.timers.map(({ ts, a, b }) => {

@@ -6,7 +6,7 @@
 import { useState, useEffect, useLayoutEffect, useCallback, useRef, useMemo, lazy, Suspense } from 'react'
 import { createPortal } from '../../../../client/paginaPortal'
 import { useModalHost } from '../../../../coach/ModalHost'
-import { Plus, Settings, ChevronDown, ChevronUp, ChevronLeft, ChevronRight, GripVertical, Save, RotateCcw, Users, Instagram, Search, X, ArrowUp, ArrowUpDown, Clock, Maximize2, Minimize2, CheckCircle, Send, Zap, Flame, Phone, SlidersHorizontal, BarChart3, Megaphone, Eye, EyeOff, BookOpen } from 'lucide-react'
+import { Plus, Settings, ChevronDown, ChevronUp, ChevronLeft, ChevronRight, GripVertical, Save, RotateCcw, Users, Instagram, Search, X, ArrowUp, ArrowUpDown, Clock, Maximize2, Minimize2, CheckCircle, Send, Zap, Flame, Phone, SlidersHorizontal, BarChart3, Megaphone, Eye, EyeOff, BookOpen, Sparkles } from 'lucide-react'
 import KanbanCard from './KanbanCard'
 import AddLeadModal from './AddLeadModal'
 import SaleValueModal from './SaleValueModal'
@@ -491,6 +491,8 @@ export default function KanbanBoard({
   }, [isMobile])
   // Labels van Gino bovenaan een kolom (bv. DM vandaag: wie erin staan, wat hij nakeek).
   const sectieLabels = useSectieLabels(db?.supabase || leadService?.db?.supabase)
+  const [labelOpen, setLabelOpen] = useState(null)
+  const sluitLabel = useCallback(() => setLabelOpen(null), [])   // { id, anker } van het Gino-bericht dat onder zijn knop openstaat
   const MAX_VISIBLE_LEADS = isMobile ? 5 : Math.max(5, Math.floor((schermHoogte - 310) / 112))
   const SECTIE_DREMPEL = 250
 
@@ -1942,6 +1944,14 @@ export default function KanbanBoard({
                   {totalLeads}
                 </span>
 
+                {/* Bericht van Gino (ook na wegklikken) opnieuw openen. */}
+                {sectieLabels[section.id] && (
+                  <button type="button" data-gino-knop onClick={(e) => { const a = e.currentTarget.getBoundingClientRect(); setLabelOpen(o => (o?.id === section.id ? null : { id: section.id, anker: a })) }} title="Bericht van Gino" aria-label="Bericht van Gino openen" aria-expanded={labelOpen?.id === section.id}
+                    style={{ width: 22, height: 22, padding: 0, flexShrink: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', background: `${section.color}22`, border: `1px solid ${section.color}66`, borderRadius: 6, cursor: 'pointer', touchAction: 'manipulation' }}>
+                    <Sparkles size={12} strokeWidth={2.6} color={section.color} />
+                  </button>
+                )}
+
                 {/* DM-Run voortgang — "X van Y gedaan", alleen bij Nieuwe volgers */}
                 {isNieuweVolgers && dmTotal > 0 && (
                   <span style={{
@@ -1977,8 +1987,8 @@ export default function KanbanBoard({
                 </button>
               </div>
 
-              {/* Reorder buttons — compact, only non-fullscreen */}
-              {!isUnassigned && !isFullscreenView && (
+              {/* Reorder buttons — alleen nog op telefoon; op desktop sleep je de kolom aan het handvat. */}
+              {!isUnassigned && !isFullscreenView && isMobile && (
                 <div style={{
                   display: 'flex', gap: '0.25rem', justifyContent: 'center',
                   padding: '0.3rem 0.625rem',
@@ -2698,6 +2708,9 @@ export default function KanbanBoard({
           )}
           {/* Alle statistieken — hoort bij de Stats-knop in de werkbalk, dus
               hier en niet in de stats-balk (die is niet altijd zichtbaar). */}
+          {labelOpen && sectieLabels[labelOpen.id] && (
+            <SectieLabel label={sectieLabels[labelOpen.id]} anker={labelOpen.anker} kleur={sections.find(s => s.id === labelOpen.id)?.color} onClose={sluitLabel} />
+          )}
           <WeekStatsModal isOpen={statsVolledig} onClose={() => setStatsVolledig(false)} leadService={leadService} coachId={coachId} isMobile={isMobile}
             adsOpen={adsOpen} onWisselAds={() => { wisselAds(); setStatsVolledig(false) }} />
 

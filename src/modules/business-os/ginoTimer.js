@@ -130,6 +130,32 @@ export function useGinoTimer() {
   return { stand, rest, af, gepauzeerd: !!stand && !stand.eind, start, pauze, hervat, verleng, sluit }
 }
 
+// Lopende timer voor de tijdaudit (4 dec 2026): { titel, start, gepauzeerd } of
+// null. Tikt elke 30 s (genoeg voor een agenda) in plaats van elke seconde.
+export function useLopendeTimer() {
+  const [stand, setStand] = useState(leesStand)
+  const [, tik] = useState(0)
+  useEffect(() => {
+    const opnieuw = () => setStand(leesStand())
+    window.addEventListener('storage', opnieuw)
+    window.addEventListener(TIMER_EVENT, opnieuw)
+    const t = setInterval(() => tik(n => n + 1), 30000)
+    return () => {
+      window.removeEventListener('storage', opnieuw)
+      window.removeEventListener(TIMER_EVENT, opnieuw)
+      clearInterval(t)
+    }
+  }, [])
+  if (!stand) return null
+  const nu = Date.now()
+  return {
+    titel: stand.taak.titel,
+    start: stand.gestart || nu - Math.max(0, stand.totaal - restVan(stand, nu)),
+    nu,
+    gepauzeerd: !stand.eind,
+  }
+}
+
 // Open bordkaarten van Kersten (projecten in uitvoering, wie kersten, klaar niet true) in drie groepen:
 //   nu: per fase de eerstvolgende kaart, dezelfde regel als de witte rand (eerstvolgendeVanKersten, zonder voorstellen)
 //   later: overige open kaarten zonder voorstel
