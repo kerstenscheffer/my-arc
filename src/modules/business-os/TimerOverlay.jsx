@@ -51,9 +51,25 @@ function TimerVak({ timer }) {
   const [bevestig, setBevestig] = useState(false)
   const [, herteken] = useState(0)
   const vakRef = useRef(null)
+  const rijRef = useRef(null)
   const maatRef = useRef({ w: maat, h: maat })
 
+  // Alles moet altijd zichtbaar blijven (4 dec 2026, Kersten): past de inhoud
+  // niet, dan krimpt alles naar verhouding (zoom) in plaats van weg te vallen.
+  // Eerst op ware grootte meten, dan schalen. Imperatief, zodat React het niet
+  // elke seconde terugzet.
   useLayoutEffect(() => {
+    const rij = rijRef.current
+    if (rij) {
+      rij.style.zoom = '1'
+      rij.style.width = '100%'
+      const nodig = rij.scrollWidth, ruimte = rij.clientWidth
+      const schaal = nodig > ruimte + 1 ? Math.max(0.45, ruimte / nodig) : 1
+      if (schaal < 1) {
+        rij.style.zoom = String(schaal)
+        rij.style.width = `${100 / schaal}%`
+      }
+    }
     const el = vakRef.current
     if (el) maatRef.current = { w: el.offsetWidth, h: el.offsetHeight }
   })
@@ -162,44 +178,45 @@ function TimerVak({ timer }) {
         position: 'fixed', zIndex: BOVENAAN,
         ...(vast ? { left: vast.x, top: vast.y } : { right: 16, top: 'calc(env(safe-area-inset-top, 0px) + 84px)' }),
         width: breedte, boxSizing: 'border-box',
-        display: 'flex', alignItems: 'center',
-        ...(breed
-          ? { flexDirection: 'row', gap: 14, padding: '8px 18px 8px 20px' }
-          : { flexDirection: 'column', justifyContent: 'flex-start', gap: 2, padding: '12px 12px 6px' }),
+        padding: breed ? '8px 18px 8px 20px' : '12px 12px 6px',
         background: 'rgba(8,8,8,0.96)', border: `1.5px solid ${af ? GROEN : 'rgba(255,255,255,0.16)'}`, borderRadius: 22,
         boxShadow: '0 18px 48px rgba(0,0,0,0.7)', color: WIT, overflow: 'hidden',
         cursor: 'grab', userSelect: 'none', WebkitUserSelect: 'none', touchAction: 'none', fontFamily: 'inherit',
       }}>
+      <div ref={rijRef} style={{
+        display: 'flex', alignItems: 'center', minWidth: 0, boxSizing: 'border-box',
+        ...(breed ? { flexDirection: 'row', gap: 14 } : { flexDirection: 'column', justifyContent: 'flex-start', gap: 2 }),
+      }}>
       {af ? (
         <>
-          <div style={{ fontSize: klein ? '1.7rem' : '2rem', fontWeight: 900, letterSpacing: '-0.02em', lineHeight: 1, color: mislukt ? colors.danger : WIT }}>
+          <div style={{ flexShrink: 0, whiteSpace: 'nowrap', fontSize: klein ? '1.7rem' : '2rem', fontWeight: 900, letterSpacing: '-0.02em', lineHeight: 1, color: mislukt ? colors.danger : WIT }}>
             {mislukt ? 'MISLUKT' : 'KLAAR?'}
           </div>
           <Titel tekst={stand.taak.titel} breed={breed} />
           <button type="button" disabled={bezig} onClick={afvinken} style={{
             ...TIK, ...(breed ? { padding: '0 20px' } : { width: '100%' }), minHeight: 40, borderRadius: 999, background: GROEN, color: '#000',
             fontSize: '0.9rem', fontWeight: 900, opacity: bezig ? 0.5 : 1,
-          }}>Afvinken → volgende</button>
-          <div style={{ display: 'flex', ...(breed ? {} : { width: '100%', justifyContent: 'space-between' }) }}>
-            <button type="button" onClick={() => timer.verleng(10)} style={{ ...TIK, minHeight: 36, padding: '0 8px', fontSize: '0.85rem', fontWeight: 900 }}>+10 MIN</button>
+          }}><span style={{ whiteSpace: 'nowrap' }}>Afvinken → volgende</span></button>
+          <div style={{ display: 'flex', flexShrink: 0, ...(breed ? {} : { width: '100%', justifyContent: 'space-between' }) }}>
+            <button type="button" onClick={() => timer.verleng(10)} style={{ ...TIK, minHeight: 36, padding: '0 8px', fontSize: '0.85rem', fontWeight: 900 }}><span style={{ whiteSpace: 'nowrap' }}>+10 MIN</span></button>
             <button type="button" onClick={timer.sluit} aria-label="Sluiten" title="Sluiten" style={{ ...TIK, minHeight: 36 }}><X size={20} strokeWidth={2.8} /></button>
           </div>
         </>
       ) : (
         <>
           <div style={{
-            fontSize: cijfer, fontWeight: 900, letterSpacing: '-0.04em', lineHeight: 1,
+            flexShrink: 0, whiteSpace: 'nowrap', fontSize: cijfer, fontWeight: 900, letterSpacing: '-0.04em', lineHeight: 1,
             fontVariantNumeric: 'tabular-nums', color: gepauzeerd ? ZACHT : WIT,
           }}>{tijd}</div>
           <Titel tekst={stand.taak.titel} breed={breed} />
           {bevestig ? (
-            <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: breed ? 0 : 2 }}>
+            <div style={{ display: 'flex', flexShrink: 0, alignItems: 'center', gap: 6, marginTop: breed ? 0 : 2 }}>
               <span style={{ fontSize: '0.85rem', fontWeight: 900, whiteSpace: 'nowrap' }}>STOPPEN?</span>
               <button type="button" onClick={() => { setBevestig(false); stop() }} style={{ ...TIK, minHeight: 34, padding: '0 14px', borderRadius: 999, background: WIT, color: '#000', fontSize: '0.85rem', fontWeight: 900 }}>JA</button>
               <button type="button" onClick={() => setBevestig(false)} style={{ ...TIK, minHeight: 34, padding: '0 10px', fontSize: '0.85rem', fontWeight: 900 }}>NEE</button>
             </div>
           ) : (
-            <div style={{ display: 'flex', alignItems: 'center', gap: 0, marginTop: breed ? 0 : 2 }}>
+            <div style={{ display: 'flex', flexShrink: 0, alignItems: 'center', gap: 0, marginTop: breed ? 0 : 2 }}>
               <button type="button" onClick={() => timer.verleng(-10)} aria-label="10 minuten eraf" title="10 minuten eraf" style={{ ...TIK, minHeight: 36, minWidth: 40, fontSize: '0.85rem', fontWeight: 900 }}>−10</button>
               <button type="button" onClick={gepauzeerd ? timer.hervat : timer.pauze} aria-label={gepauzeerd ? 'Hervatten' : 'Pauzeren'} title={gepauzeerd ? 'Hervatten' : 'Pauzeren'} style={{ ...TIK, minHeight: 36, minWidth: 40 }}>
                 {gepauzeerd ? <Play size={22} strokeWidth={2.8} /> : <Pause size={22} strokeWidth={2.8} />}
@@ -208,6 +225,11 @@ function TimerVak({ timer }) {
               <button type="button" onClick={() => setBevestig(true)} aria-label="Stoppen" title="Stoppen" style={{ ...TIK, minHeight: 36, minWidth: 40 }}><Square size={19} strokeWidth={3} /></button>
             </div>
           )}
+        </>
+      )}
+      </div>
+      {!af && (
+        <>
           <span aria-hidden style={{ position: 'absolute', left: 0, bottom: 0, height: 4, width: `${pct * 100}%`, background: WIT, opacity: gepauzeerd ? 0.4 : 1, transition: 'width 1s linear' }} />
         </>
       )}
@@ -225,7 +247,7 @@ function TimerVak({ timer }) {
 function Titel({ tekst, breed = false }) {
   return (
     <div style={{
-      ...(breed ? { flex: 1, minWidth: 0, textAlign: 'left' } : { width: '100%', textAlign: 'center' }), fontSize: breed ? '1rem' : '0.92rem', fontWeight: 800, lineHeight: 1.25, color: WIT,
+      ...(breed ? { flex: 1, minWidth: 110, textAlign: 'left' } : { width: '100%', textAlign: 'center' }), fontSize: breed ? '1rem' : '0.92rem', fontWeight: 800, lineHeight: 1.25, color: WIT,
       display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden', wordBreak: 'break-word',
     }}>{tekst}</div>
   )

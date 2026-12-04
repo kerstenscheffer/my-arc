@@ -126,16 +126,22 @@ export default function LeadSOP({ supabase, isMobile, onClose, kolom = false }) 
           {regels && !bewerk && regels.map((r, i) => {
             const aan = af.has(r)
             return (
-              <button key={`${i}-${r}`} type="button" onClick={() => wisselAf(r)} style={{
-                ...kaart(aan), display: 'flex', alignItems: 'flex-start', gap: 10, padding: '0.65rem 0.75rem', textAlign: 'left',
+              <button key={`${i}-${r}`} type="button" onClick={() => wisselAf(r)} aria-pressed={aan} aria-label={`${r}: ${aan ? 'gedaan, tik om terug te zetten' : 'afvinken'}`} style={{
+                ...kaart(aan), display: 'flex', alignItems: 'center', gap: 10, padding: '0.65rem 0.75rem', textAlign: 'left',
                 cursor: 'pointer', fontFamily: 'inherit', touchAction: 'manipulation', WebkitTapHighlightColor: 'transparent',
               }}>
                 <span style={{
                   width: 22, height: 22, flexShrink: 0, borderRadius: '50%', display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
-                  background: aan ? KLEUR : 'transparent', border: `1.5px solid ${aan ? KLEUR : 'rgba(255,255,255,0.3)'}`,
+                  background: 'transparent', border: '1.5px solid rgba(255,255,255,0.3)', opacity: aan ? 0.4 : 1,
                   color: '#fff', fontSize: '0.7rem', fontWeight: 900,
-                }}>{aan ? <Check size={13} strokeWidth={3.4} /> : i + 1}</span>
-                <span style={{ flex: 1, minWidth: 0, paddingTop: 2, fontSize: '0.82rem', fontWeight: 800, lineHeight: 1.4, color: '#fff', opacity: aan ? 0.4 : 1, textDecoration: aan ? 'line-through' : 'none' }}>{r}</span>
+                }}>{i + 1}</span>
+                <span style={{ flex: 1, minWidth: 0, fontSize: '0.82rem', fontWeight: 800, lineHeight: 1.4, color: '#fff', opacity: aan ? 0.4 : 1, textDecoration: aan ? 'line-through' : 'none' }}>{r}</span>
+                {/* Afvinken: check in een cirkel rechts, groen als het gedaan is. */}
+                <span aria-hidden="true" style={{
+                  width: 26, height: 26, flexShrink: 0, borderRadius: '50%', display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
+                  background: aan ? KLEUR : 'transparent', border: `2px solid ${aan ? KLEUR : 'rgba(255,255,255,0.4)'}`,
+                  transition: 'background 0.15s, border-color 0.15s',
+                }}><Check size={15} strokeWidth={3.4} color={aan ? '#fff' : 'rgba(255,255,255,0.45)'} /></span>
               </button>
             )
           })}
