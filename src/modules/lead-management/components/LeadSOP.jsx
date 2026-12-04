@@ -20,22 +20,31 @@ const GROEN = '#10b981'
 // Oude opslag (vóór 4 dec 2026 alleen in deze browser): eenmalig meenemen.
 const leesLokaal = (dag) => { try { return JSON.parse(localStorage.getItem(`leadSopAf:${dag}`) || '[]') } catch { return [] } }
 
-export default function LeadSOP({ supabase, isMobile, onClose, kolom = false }) {
+// `stap` + `onStap` (optioneel): de dag hangt aan de dag-pijltjes van het bord
+// (0 = vandaag, -1 = gisteren). Pijltjes in de SOP schuiven dan het hele bord mee.
+export default function LeadSOP({ supabase, isMobile, onClose, kolom = false, stap, onStap }) {
   const [regels, setRegels] = useState(null)
   const [fout, setFout] = useState('')
   const [bewerk, setBewerk] = useState(null)   // array met concept-regels, of null
   const [bezig, setBezig] = useState(false)
   // De getoonde dag. Blijft het bord over middernacht op 'vandaag' staan, dan
   // schuift hij mee naar de nieuwe dag.
-  const [dag, setDag] = useState(dagSleutel)
+  const [eigenDag, setEigenDag] = useState(dagSleutel)
   const [opVandaag, setOpVandaag] = useState(dagSleutel)
   useEffect(() => {
     const t = setInterval(() => {
       const nu = dagSleutel()
-      if (nu !== opVandaag) { setDag(d => (d === opVandaag ? nu : d)); setOpVandaag(nu) }
+      if (nu !== opVandaag) { setEigenDag(d => (d === opVandaag ? nu : d)); setOpVandaag(nu) }
     }, 60000)
     return () => clearInterval(t)
   }, [opVandaag])
+  const gekoppeld = typeof stap === 'number' && typeof onStap === 'function'
+  const dag = gekoppeld ? verschuif(opVandaag, Math.min(0, stap)) : eigenDag
+  const setDag = (d) => {
+    if (!gekoppeld) return setEigenDag(d)
+    const verschil = Math.round((new Date(`${d}T12:00:00`) - new Date(`${opVandaag}T12:00:00`)) / 864e5)
+    onStap(Math.min(0, verschil))
+  }
   const isVandaag = dag === opVandaag
 
   // Afgevinkt op de getoonde dag (uit lead_sop_dag).
@@ -151,8 +160,9 @@ export default function LeadSOP({ supabase, isMobile, onClose, kolom = false }) 
           {!bewerk && <button type="button" onClick={onClose} title="SOP inklappen" aria-label="SOP inklappen" style={kopKnop}><X size={12} /></button>}
         </div>
 
-        {/* Dag kiezen: terugkijken of je de SOP die dag hebt afgerond. */}
-        {!bewerk && (
+        {/* Dag kiezen: alleen als de SOP los van het bord staat. Op het bord
+            kies je de dag met ‹ › bij de stats (4 dec 2026). */}
+        {!bewerk && !gekoppeld && (
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 4, padding: '0 0.5rem 0.4rem', flexShrink: 0 }}>
             <button type="button" onClick={() => setDag(verschuif(dag, -1))} aria-label="Vorige dag" title="Vorige dag" style={{ ...kopKnop, width: 30, height: 30, background: 'transparent', border: 'none', color: '#fff' }}><ChevronLeft size={18} strokeWidth={2.8} /></button>
             <button type="button" onClick={() => setDag(opVandaag)} disabled={isVandaag} title={isVandaag ? undefined : 'Terug naar vandaag'} style={{

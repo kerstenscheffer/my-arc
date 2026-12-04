@@ -3,7 +3,7 @@
 // ALL LOGIC PRESERVED 1:1 FROM v6.4
 // STYLING: Compact headers, flush rows, no gradients, no glow, no boxShadow animations
 
-import { useState, useEffect, useLayoutEffect, useCallback, useRef, useMemo, lazy, Suspense } from 'react'
+import { useState, useEffect, useLayoutEffect, useCallback, useRef, useMemo, lazy, Suspense, cloneElement, isValidElement } from 'react'
 import { createPortal } from '../../../../client/paginaPortal'
 import { useModalHost } from '../../../../coach/ModalHost'
 import { Plus, Settings, ChevronDown, ChevronUp, ChevronLeft, ChevronRight, GripVertical, Save, RotateCcw, Users, Instagram, Search, X, ArrowUp, ArrowUpDown, Clock, Maximize2, Minimize2, CheckCircle, Send, Zap, Flame, Phone, SlidersHorizontal, BarChart3, Megaphone, Eye, EyeOff, BookOpen, Sparkles } from 'lucide-react'
@@ -80,7 +80,7 @@ const G = {
 export default function KanbanBoard({
   leadService, db, coachId, isMobile, onUnsavedChanges, coachName = 'Coach',
   campaigns = [], activeCampaign = null,
-  leadViews = [], activeLeadView = 'kanban', onSelectLeadView, onOpenSOP, sopOpen = false, sopKolom = null,
+  leadViews = [], activeLeadView = 'kanban', onSelectLeadView, onOpenSOP, sopOpen = false, sopKolom = null, sopVenster = null,
 }) {
   const modalHost = useModalHost()
   const [viewMode, setViewMode] = useState('leads')
@@ -167,6 +167,10 @@ export default function KanbanBoard({
   const [statsPeriode, setStatsPeriodeKaal] = useState('day')
   // Stap terug in de tijd bij de pijltjes (0 = vandaag/deze week/deze maand).
   const [statsStap, setStatsStap] = useState(0)
+  // De SOP volgt de dag-pijltjes van het bord, en andersom (zie koppelSOP).
+  const sopDagStap = statsPeriode === 'day' ? statsStap : 0
+  const sopNaarStap = (n) => { setStatsPeriodeKaal('day'); setStatsStap(n) }
+  const koppelSOP = (el) => (isValidElement(el) ? cloneElement(el, { stap: sopDagStap, onStap: sopNaarStap }) : el)
   const setStatsPeriode = (p) => { setStatsPeriodeKaal(p); setStatsStap(0) }
   const [statsRange, setStatsRange] = useState({ start: '', end: '' })
   const [statsVolledig, setStatsVolledig] = useState(false)
@@ -442,7 +446,8 @@ export default function KanbanBoard({
     const positionTop = () => {
       const el = toolbarRef.current
       if (!el) return
-      el.style.top = Math.max(currentPinOffset(), naturalTopRef.current - window.scrollY) + 'px'
+      // Telefoon: altijd vast tegen de bovenkant, beweegt niet mee met scrollen.
+      el.style.top = (isMobile ? currentPinOffset() : Math.max(currentPinOffset(), naturalTopRef.current - window.scrollY)) + 'px'
     }
     const measureLayout = () => {
       goalsBarElRef.current = document.querySelector('[data-goalsbar="1"]')
@@ -450,6 +455,14 @@ export default function KanbanBoard({
       if (!slot) return
       const r = slot.getBoundingClientRect()
       naturalTopRef.current = r.top + window.scrollY
+      if (isMobile) {
+        // De plekhouder schuift omhoog tot precies onder de vaste balk, zodat
+        // de kolom direct onder de balk begint (geen gat, niet eronder).
+        const marge = parseFloat(slot.style.marginTop) || 0
+        const zonderMarge = naturalTopRef.current - marge
+        const nieuw = Math.min(0, Math.round(currentPinOffset() - zonderMarge))
+        if (nieuw !== marge) slot.style.marginTop = nieuw + 'px'
+      }
       const left = Math.round(r.left), width = Math.round(r.width)
       setBarHoriz(prev => (prev.left !== left || prev.width !== width) ? { left, width } : prev)
       const h = toolbarRef.current?.offsetHeight
@@ -1825,12 +1838,14 @@ export default function KanbanBoard({
 
   // Telefoon: sectie-slider in de kolomkop; de gekozen sectie in het midden schuiven.
   const sliderRef = useRef(null)
-  useEffect(() => {
+  // De kolom (en dus de slider) wordt per sectie opnieuw opgebouwd: zonder
+  // animatie en vóór het tekenen in positie zetten, anders springt hij van 0 terug.
+  useLayoutEffect(() => {
     const doos = sliderRef.current
     const knop = doos?.querySelector('[data-slider-actief="1"]')
     if (!doos || !knop) return
-    doos.scrollTo({ left: knop.offsetLeft - doos.clientWidth / 2 + knop.clientWidth / 2, behavior: 'smooth' })
-  }, [activeMobileSectionId, isMobile, sections.length])
+    doos.scrollLeft = Math.max(0, knop.offsetLeft - doos.clientWidth / 2 + knop.clientWidth / 2)
+  }, [activeMobileSectionId, isMobile])
   const opvolgAantal = isMobile ? sections.reduce((n, sec) => n + (sec.leads || []).filter(l => opvolgStatus(l, sec.title, toolSoorten[l.id])).length, 0) : 0
 
   const renderKanbanColumns = (isFullscreenView = false) => {
@@ -1895,9 +1910,9 @@ export default function KanbanBoard({
               onDrop={(e) => onColumnDrop(e, section)}
               style={{
                 minWidth: colW, maxWidth: colW,
-                background: '#0a0a0a',
-                border: isSectionDrop ? `2px dashed ${section.color}` : isLeadDrop ? `2px solid ${section.color}` : `1px solid rgba(255,255,255,0.06)`,
-                borderRadius: isMobile ? '10px' : '12px',
+                background: isMobile ? '#000' : '#0a0a0a',
+                border: isMobile ? 'none' : isSectionDrop ? `2px dashed ${section.color}` : isLeadDrop ? `2px solid ${section.color}` : `1px solid rgba(255,255,255,0.06)`,
+                borderRadius: isMobile ? 0 : '12px',
                 display: 'flex', flexDirection: 'column', flexShrink: 0,
                 transition: 'all 0.2s ease',
                 opacity: isBeingDragged ? 0.5 : 1,
@@ -1907,9 +1922,10 @@ export default function KanbanBoard({
             >
               {/* Section Header — compact, flush */}
               <div style={{
-                padding: isMobile ? '0.5rem 0.625rem' : '0.5rem 0.75rem',
+                // Telefoon: de slider vult de kop helemaal, zonder rand ertussen.
+                padding: isMobile ? 0 : '0.5rem 0.75rem',
                 borderBottom: `2px solid ${section.color}`,
-                display: 'flex', alignItems: 'center', gap: '0.375rem'
+                display: 'flex', alignItems: isMobile ? 'stretch' : 'center', gap: isMobile ? 0 : '0.375rem'
               }}>
                 {!isUnassigned && !isMobile && (
                   <div draggable onDragStart={(e) => onGripDragStart(e, section)} onDragEnd={onGripDragEnd}
@@ -1917,24 +1933,38 @@ export default function KanbanBoard({
                     <GripVertical size={13} />
                   </div>
                 )}
-                {/* Telefoon: de kop is de sectie-slider; de gekozen sectie staat gekleurd. */}
+                {/* Telefoon: de kop is de sectie-slider (zelfde stijl als de slider eerst). */}
                 {isMobile && (
                   <div ref={sliderRef} style={{ flex: 1, minWidth: 0, overflowX: 'auto', WebkitOverflowScrolling: 'touch', scrollbarWidth: 'none', position: 'relative' }}>
-                    <div style={{ display: 'inline-flex', gap: 6 }}>
-                      {sections.map(s => {
+                    <div style={{ display: 'inline-flex', height: '100%', minHeight: 46, background: '#161616' }}>
+                      {sections.map((s, i) => {
                         const actief = s.id === section.id
-                        const { Icon: SIcon, titel } = sectieIcoon(s.title)
                         return (
-                          <button key={s.id} data-slider-actief={actief ? '1' : undefined} onClick={() => setActiveMobileSectionId(s.id)} style={{
-                            flexShrink: 0, display: 'inline-flex', alignItems: 'center', gap: 6, minHeight: 36, padding: '0 0.75rem', borderRadius: 10,
-                            border: `1px solid ${actief ? s.color : 'rgba(255,255,255,0.1)'}`, background: actief ? `${s.color}2e` : 'transparent',
-                            color: actief ? '#fff' : 'rgba(255,255,255,0.55)', fontSize: actief ? '0.95rem' : '0.8rem', fontWeight: 900,
-                            whiteSpace: 'nowrap', cursor: 'pointer', fontFamily: 'inherit', touchAction: 'manipulation', WebkitTapHighlightColor: 'transparent',
+                          <div key={s.id} data-slider-actief={actief ? '1' : undefined} style={{
+                            flexShrink: 0, display: 'inline-flex', alignItems: 'center',
+                            borderLeft: i === 0 ? 'none' : '1px solid rgba(255,255,255,0.1)',
+                            background: actief ? `${s.color}26` : 'transparent',
                           }}>
-                            {SIcon ? <SIcon size={actief ? 16 : 13} strokeWidth={2.6} color={s.color} /> : <span style={{ width: 7, height: 7, borderRadius: '50%', background: s.color }} />}
-                            {titel}
-                            <span style={{ fontSize: actief ? '0.85rem' : '0.72rem', fontWeight: 900, color: actief ? s.color : 'rgba(255,255,255,0.45)' }}>{telLeads(s)}</span>
+                          <button onClick={() => setActiveMobileSectionId(s.id)} style={{
+                            flexShrink: 0, display: 'inline-flex', alignItems: 'center', gap: 6,
+                            alignSelf: 'stretch', minHeight: 46, padding: actief && sectieLabels[s.id] ? '0 0.35rem 0 0.9rem' : '0 0.9rem', border: 'none',
+                            background: 'transparent',
+                            color: actief ? s.color : 'rgba(255,255,255,0.6)',
+                            fontSize: '0.8rem', fontWeight: 800, whiteSpace: 'nowrap', cursor: 'pointer', fontFamily: 'inherit',
+                            touchAction: 'manipulation', WebkitTapHighlightColor: 'transparent',
+                          }}>
+                            <span style={{ width: 7, height: 7, borderRadius: '50%', background: s.color, flexShrink: 0 }} />
+                            {s.title}
+                            <span style={{ fontSize: '0.64rem', fontWeight: 800, opacity: 0.7 }}>{telLeads(s)}</span>
                           </button>
+                          {actief && sectieLabels[s.id] && (
+                            <button type="button" data-gino-knop onClick={(e) => { const a = e.currentTarget.getBoundingClientRect(); setLabelOpen(o => (o?.id === s.id ? null : { id: s.id, anker: a })) }}
+                              title="Bericht van Gino" aria-label="Bericht van Gino openen" aria-expanded={labelOpen?.id === s.id}
+                              style={{ width: 26, height: 26, marginRight: 6, padding: 0, flexShrink: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', background: `${s.color}22`, border: `1px solid ${s.color}66`, borderRadius: 6, cursor: 'pointer', touchAction: 'manipulation' }}>
+                              <Sparkles size={13} strokeWidth={2.6} color={s.color} />
+                            </button>
+                          )}
+                          </div>
                         )
                       })}
                     </div>
@@ -1945,9 +1975,9 @@ export default function KanbanBoard({
                   <button onClick={() => setAlleenOpvolgen(v => !v)} aria-pressed={alleenOpvolgen}
                     title={alleenOpvolgen ? 'Toon weer alle leads' : 'Toon alleen wie je vandaag moet opvolgen'}
                     style={{
-                      height: 32, padding: '0 0.55rem', flexShrink: 0, display: 'flex', alignItems: 'center', gap: 5,
-                      background: alleenOpvolgen ? 'rgba(255,215,0,0.18)' : 'rgba(255,255,255,0.05)',
-                      border: `1px solid ${alleenOpvolgen ? 'rgba(255,215,0,0.5)' : 'rgba(255,255,255,0.12)'}`, borderRadius: 9,
+                      alignSelf: 'stretch', padding: '0 0.75rem', flexShrink: 0, display: 'flex', alignItems: 'center', gap: 6,
+                      // Geen kader; aan = goudachtige achtergrond over de volle hoogte van de kop.
+                      background: alleenOpvolgen ? 'rgba(255,215,0,0.18)' : 'transparent', border: 'none', borderRadius: 0,
                       color: '#fff', fontSize: '0.85rem', fontWeight: 900, fontVariantNumeric: 'tabular-nums',
                       cursor: 'pointer', touchAction: 'manipulation', WebkitTapHighlightColor: 'transparent',
                     }}>
@@ -1979,8 +2009,8 @@ export default function KanbanBoard({
                   {totalLeads}
                 </span>}
 
-                {/* Bericht van Gino (ook na wegklikken) opnieuw openen. */}
-                {sectieLabels[section.id] && (
+                {/* Bericht van Gino (ook na wegklikken) opnieuw openen. Telefoon: in de slider-tab. */}
+                {sectieLabels[section.id] && !isMobile && (
                   <button type="button" data-gino-knop onClick={(e) => { const a = e.currentTarget.getBoundingClientRect(); setLabelOpen(o => (o?.id === section.id ? null : { id: section.id, anker: a })) }} title="Bericht van Gino" aria-label="Bericht van Gino openen" aria-expanded={labelOpen?.id === section.id}
                     style={{ width: 22, height: 22, padding: 0, flexShrink: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', background: `${section.color}22`, border: `1px solid ${section.color}66`, borderRadius: 6, cursor: 'pointer', touchAction: 'manipulation' }}>
                     <Sparkles size={12} strokeWidth={2.6} color={section.color} />
@@ -2010,16 +2040,18 @@ export default function KanbanBoard({
                 )}
 
                 {/* Actions */}
-                {!isUnassigned && (
+                {!isUnassigned && !isMobile && (
                   <button onClick={() => { setSelectedSection(section); setShowSectionModal(true) }}
                     style={{ width: '24px', height: '24px', display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'transparent', border: '1px solid rgba(255,255,255,0.06)', borderRadius: '5px', color: 'rgba(255,255,255,0.25)', cursor: 'pointer', touchAction: 'manipulation', WebkitTapHighlightColor: 'transparent' }}>
                     <Settings size={11} />
                   </button>
                 )}
+                {!isMobile && (
                 <button onClick={() => { setShowSearchResults(false); setSelectedSectionForLead(section.id); setShowAddLead(true) }}
                   style={{ width: '24px', height: '24px', display: 'flex', alignItems: 'center', justifyContent: 'center', background: `${section.color}10`, border: `1px solid ${section.color}25`, borderRadius: '5px', color: section.color, cursor: 'pointer', touchAction: 'manipulation', WebkitTapHighlightColor: 'transparent' }}>
                   <Plus size={11} />
                 </button>
+                )}
               </div>
 
               {/* Links/Rechts-knoppen zijn weg (4 dec 2026): kolommen verplaats je aan het handvat. */}
@@ -2114,99 +2146,19 @@ export default function KanbanBoard({
   // ========================================
   // MAIN RENDER
   // ========================================
-  return (
-    <div style={{ transform: 'translateZ(0)' }}>
-
-      {viewMode === 'warmup' ? (
-        <>
-          {/* Minimal back-to-leads */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.375rem', marginBottom: '0.5rem' }}>
-            <button onClick={() => { setViewMode('leads'); setStaleCheckDone(false) }}
-              style={{ padding: '0.3rem 0.5rem', background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.06)', borderRadius: '6px', color: 'rgba(255,255,255,0.4)', cursor: 'pointer', fontSize: '0.6rem', fontWeight: '600', display: 'flex', alignItems: 'center', gap: '0.25rem', minHeight: '28px', touchAction: 'manipulation', WebkitTapHighlightColor: 'transparent' }}>
-              <Users size={10} /> Leads
-            </button>
-            <span style={{ fontSize: '0.7rem', fontWeight: '700', color: '#E1306C' }}>Warm-Up</span>
-          </div>
-          <WarmUpBoard leadService={leadService} coachId={coachId} isMobile={isMobile} sections={sections} />
-        </>
-      ) : (
-        <div>
-          {!isMobile && <PeriodStatsBar
-                leadService={leadService} coachId={coachId} isMobile={isMobile} refreshKey={statsRefreshKey}
-                verbergControls
-                kleuren={statKleuren(sections)}
-                period={statsPeriode} onPeriodChange={setStatsPeriode}
-                periodeInRij stap={statsStap} onStap={setStatsStap}
-                customRange={statsRange} onCustomRange={setStatsRange}
-              />}
-
-          {/* ═══ PIN-ON-SCROLL ACTIE-RIJ ═══
-              barSlotRef = in-flow placeholder die de ruimte vasthoudt (zodat de
-              inhoud niet verspringt). De echte balk is fixed via createPortal
-              (body) en zit met top=max(PIN_OFFSET, natuurlijke top) exact boven
-              die placeholder; zodra je voorbij scrollt klemt 'ie bovenin vast. */}
-          <div ref={barSlotRef} style={{ height: barHeight || 46, margin: isMobile ? '0.4rem 0' : '0.2rem 0 0.4rem' }} />
-          {createPortal(
-          <div ref={toolbarRef} style={{
-            position: 'fixed', zIndex: 500,
-            top: isMobile ? 68 : 76,   // initieel; useLayoutEffect zet de echte top vóór paint
-            left: isMobile ? 0 : barHoriz.left,
-            width: isMobile ? '100vw' : (barHoriz.width || 'calc(100vw - 16px)'),
-            background: isMobile ? 'rgba(10,10,10,0.97)' : 'transparent',
-          }}>
-          {/* Desktop: geen container meer om de balk heen — de balk zelf is
-              het enige kader. Mobiel houdt de volle strook (zoekveld en
-              stats staan daar op eigen rijen). */}
-          <div style={isMobile ? {
-            display: 'flex', alignItems: 'center', gap: '0.3rem', flexWrap: 'wrap',
-            justifyContent: 'center',
-            padding: '0.45rem 8px',
-            background: 'rgba(10,10,10,0.97)', backdropFilter: 'blur(8px)',
-            borderBottom: '1px solid rgba(255,255,255,0.08)',
-            boxShadow: '0 6px 16px rgba(0,0,0,0.5)',
-          } : {
-            display: 'flex', alignItems: 'center', gap: '0.3rem', flexWrap: 'wrap',
-          }}>
-            {/* Uitgeklapte stats (mobiel) — opent BINNEN de balk, tussen de
-                knoppen (order:0) en de zoekbalk (order:2) via order:1, volle breedte. */}
-            {isMobile && (
-              <div style={{ order: 1, flexBasis: '100%', width: '100%' }}>
-                <PeriodStatsBar
-                leadService={leadService} coachId={coachId} isMobile={isMobile} refreshKey={statsRefreshKey}
-                verbergControls
-                kleuren={statKleuren(sections)}
-                period={statsPeriode} onPeriodChange={setStatsPeriode}
-                customRange={statsRange} onCustomRange={setStatsRange}
-                periodeInRij stap={statsStap} onStap={setStatsStap}
-              />
-              </div>
-            )}
-            {/* Search — op mobiel op een eigen rij ONDER de knoppen (order:2 +
-                volle breedte) zodat het zoekveld veel breder is. Op desktop
-                zit het vooraan IN de balk, zie hieronder. */}
-            {isMobile && (
-            <div style={{
-              flex: 1, minWidth: 120, display: 'flex', alignItems: 'center', gap: '0.6rem',
-              order: 2, flexBasis: '100%',
-              padding: '0 0.4rem 0 0.9rem',
-              background: 'rgba(255,255,255,0.05)',
-              border: showSearchResults && displayedSearchResults.length > 0 ? '1px solid rgba(16,185,129,0.45)' : '1px solid rgba(255,255,255,0.14)',
-              borderRadius: 14, transition: 'all 0.2s ease', minHeight: 56
-            }}>
-              {zoekInhoud}
-            </div>
-            )}
-
+  // Eén balk met knoppen (desktop: met zoekveld). Telefoon: rechts van ‹ Vandaag ›,
+  // schuift opzij als hij niet past.
+  const knoppenBalk = (
+            <>
             {/* Eén balk: (desktop) zoekveld + gelijke vierkante knoppen + periode,
                 Stats en Ads, met één rand eromheen en lijnen ertussen. Dichte
                 achtergrond: er zit geen container meer omheen, en vastgepind
                 schuift de balk over de kaarten heen. */}
             <div style={{
               display: 'inline-flex', alignItems: 'center',
-              // Telefoon: onder de zoekbalk (order 4), de sectie-slider zit nu in de kolomkop.
-              ...(isMobile ? { flexShrink: 0, order: 4, marginTop: 6 } : { flex: 1, minWidth: 0 }),
-              background: isMobile ? 'rgba(255,255,255,0.04)' : '#141414',
-              border: '1px solid rgba(255,255,255,0.12)',
+              ...(isMobile ? { flexShrink: 0 } : { flex: 1, minWidth: 0 }),
+              background: isMobile ? 'transparent' : '#141414',
+              border: isMobile ? 'none' : '1px solid rgba(255,255,255,0.12)',
               borderRadius: 10, overflow: 'hidden',
             }}>
             {!isMobile && (<>
@@ -2456,10 +2408,104 @@ export default function KanbanBoard({
             <span style={{ width: 1, alignSelf: 'stretch', background: 'rgba(255,255,255,0.1)' }} />
             <button onClick={onOpenSOP} title={isMobile ? 'SOP' : (sopOpen ? 'SOP inklappen' : 'SOP rechts openen')} aria-label="SOP" aria-pressed={sopOpen}
               style={{ flexShrink: 0, display: 'flex', alignItems: 'center', gap: 5, padding: '0 0.7rem', minWidth: isMobile ? 44 : undefined, justifyContent: 'center', background: sopOpen ? '#fff' : 'transparent', border: 'none', color: sopOpen ? '#000' : '#fff', fontSize: '0.72rem', fontWeight: 800, cursor: 'pointer', minHeight: 34, touchAction: 'manipulation', WebkitTapHighlightColor: 'transparent' }}>
-              <BookOpen size={isMobile ? 18 : 14} />{!isMobile && ' SOP'}
+              {isMobile ? (
+                <span style={{ display: 'inline-flex', flexDirection: 'column', alignItems: 'center', gap: 1, lineHeight: 1 }}>
+                  <BookOpen size={17} />
+                  <span style={{ fontSize: '0.5rem', fontWeight: 900, letterSpacing: '0.04em' }}>SOP</span>
+                </span>
+              ) : <><BookOpen size={14} /> SOP</>}
             </button>
             </>)}
             </div>
+            </>
+  )
+
+  return (
+    <div style={{ transform: 'translateZ(0)' }}>
+
+      {viewMode === 'warmup' ? (
+        <>
+          {/* Minimal back-to-leads */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.375rem', marginBottom: '0.5rem' }}>
+            <button onClick={() => { setViewMode('leads'); setStaleCheckDone(false) }}
+              style={{ padding: '0.3rem 0.5rem', background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.06)', borderRadius: '6px', color: 'rgba(255,255,255,0.4)', cursor: 'pointer', fontSize: '0.6rem', fontWeight: '600', display: 'flex', alignItems: 'center', gap: '0.25rem', minHeight: '28px', touchAction: 'manipulation', WebkitTapHighlightColor: 'transparent' }}>
+              <Users size={10} /> Leads
+            </button>
+            <span style={{ fontSize: '0.7rem', fontWeight: '700', color: '#E1306C' }}>Warm-Up</span>
+          </div>
+          <WarmUpBoard leadService={leadService} coachId={coachId} isMobile={isMobile} sections={sections} />
+        </>
+      ) : (
+        <div>
+          {!isMobile && <PeriodStatsBar
+                leadService={leadService} coachId={coachId} isMobile={isMobile} refreshKey={statsRefreshKey}
+                verbergControls
+                kleuren={statKleuren(sections)}
+                period={statsPeriode} onPeriodChange={setStatsPeriode}
+                periodeInRij stap={statsStap} onStap={setStatsStap}
+                customRange={statsRange} onCustomRange={setStatsRange}
+              />}
+
+          {/* ═══ PIN-ON-SCROLL ACTIE-RIJ ═══
+              barSlotRef = in-flow placeholder die de ruimte vasthoudt (zodat de
+              inhoud niet verspringt). De echte balk is fixed via createPortal
+              (body) en zit met top=max(PIN_OFFSET, natuurlijke top) exact boven
+              die placeholder; zodra je voorbij scrollt klemt 'ie bovenin vast. */}
+          <div ref={barSlotRef} style={isMobile ? { height: barHeight || 46 } : { height: barHeight || 46, margin: '0.2rem 0 0.4rem' }} />
+          {createPortal(
+          <div ref={toolbarRef} style={{
+            position: 'fixed', zIndex: 500,
+            top: isMobile ? 68 : 76,   // initieel; useLayoutEffect zet de echte top vóór paint
+            left: isMobile ? 0 : barHoriz.left,
+            width: isMobile ? '100vw' : (barHoriz.width || 'calc(100vw - 16px)'),
+            background: isMobile ? '#000' : 'transparent',
+          }}>
+          {/* Desktop: geen container meer om de balk heen — de balk zelf is
+              het enige kader. Mobiel houdt de volle strook (zoekveld en
+              stats staan daar op eigen rijen). */}
+          <div style={isMobile ? {
+            display: 'flex', alignItems: 'center', gap: '0.3rem', flexWrap: 'wrap',
+            justifyContent: 'center',
+            padding: '0.2rem 8px 0.45rem',
+            background: '#000',
+            borderBottom: '1px solid rgba(255,255,255,0.08)',
+            boxShadow: '0 6px 16px rgba(0,0,0,0.5)',
+          } : {
+            display: 'flex', alignItems: 'center', gap: '0.3rem', flexWrap: 'wrap',
+          }}>
+            {/* Uitgeklapte stats (mobiel) — opent BINNEN de balk, tussen de
+                knoppen (order:0) en de zoekbalk (order:2) via order:1, volle breedte. */}
+            {isMobile && (
+              <div style={{ order: 1, flexBasis: '100%', width: '100%' }}>
+                <PeriodStatsBar
+                leadService={leadService} coachId={coachId} isMobile={isMobile} refreshKey={statsRefreshKey}
+                verbergControls
+                kleuren={statKleuren(sections)}
+                period={statsPeriode} onPeriodChange={setStatsPeriode}
+                customRange={statsRange} onCustomRange={setStatsRange}
+                periodeInRij stap={statsStap} onStap={setStatsStap}
+                naastPeriode={knoppenBalk}
+              />
+              </div>
+            )}
+            {/* Search — op mobiel op een eigen rij ONDER de knoppen (order:2 +
+                volle breedte) zodat het zoekveld veel breder is. Op desktop
+                zit het vooraan IN de balk, zie hieronder. */}
+            {isMobile && (
+            <div style={{
+              flex: 1, minWidth: 120, display: 'flex', alignItems: 'center', gap: '0.6rem',
+              order: 2, flexBasis: '100%',
+              padding: '0 0.4rem 0 0.9rem',
+              background: 'rgba(255,255,255,0.05)',
+              border: showSearchResults && displayedSearchResults.length > 0 ? '1px solid rgba(16,185,129,0.45)' : '1px solid rgba(255,255,255,0.14)',
+              borderRadius: 14, transition: 'all 0.2s ease', minHeight: 56
+            }}>
+              {zoekInhoud}
+            </div>
+            )}
+
+            {/* De knoppenbalk staat in `knoppenBalk` (boven de return); op telefoon naast ‹ Vandaag ›. */}
+            {!isMobile && knoppenBalk}
             {/* De knop voor volledig scherm is eruit. */}
 
             {/* Sectie-slider (telefoon) zit sinds 4 dec 2026 in de kolomkop, zie renderKanbanColumns. */}
@@ -2619,12 +2665,17 @@ export default function KanbanBoard({
             </div>
           )}
 
+          {/* Telefoon: SOP als venster, aan dezelfde dag als het bord. */}
+          {koppelSOP(sopVenster)}
           {/* Desktop: SOP als vaste kolom rechts, naast de scrollende kolommen. */}
           {sopKolom && !isMobile ? (
             <div style={{ display: 'flex', alignItems: 'flex-start', gap: '0.75rem' }}>
               <div style={{ flex: 1, minWidth: 0 }}>{loading ? boardLoader : renderKanbanColumns(false)}</div>
-              {sopKolom}
+              {koppelSOP(sopKolom)}
             </div>
+          ) : isMobile ? (
+            // Telefoon: kolom van rand tot rand, direct tegen de balk (heft de 1rem-padding van de pagina op).
+            <div style={{ margin: '0 -1rem' }}>{loading ? boardLoader : renderKanbanColumns(false)}</div>
           ) : (loading ? boardLoader : renderKanbanColumns(false))}
 
           {showAddLead && <AddLeadModal isMobile={isMobile} onClose={() => { setShowAddLead(false); setSelectedSectionForLead(null) }} onSubmit={handleAddLead} />}

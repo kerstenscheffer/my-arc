@@ -104,6 +104,7 @@ export default function PeriodStatsBar({
   kleuren = null,
   // Desktop: periode met pijltjes op dezelfde regel als de stats.
   periodeInRij = false, stap = 0, onStap = null,
+  naastPeriode = null,   // telefoon: iets rechts van ‹ Vandaag › (de knoppenbalk)
   leadService, coachId, isMobile, refreshKey = 0,
   period: periodProp = null, onPeriodChange = null,
   customRange: customProp = null, onCustomRange = null,
@@ -204,7 +205,7 @@ export default function PeriodStatsBar({
   // Periode met pijltjes: desktop vooraan in de stats-rij, telefoon op een eigen rij erboven.
   const periodeKnop = periodeInRij && (() => {
           const pijl = (uit) => ({
-            width: 36, height: 36, flexShrink: 0, padding: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
+            width: isMobile ? 28 : 36, height: 36, flexShrink: 0, padding: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
             background: 'transparent', border: 'none', color: uit ? 'rgba(255,255,255,0.2)' : '#fff',
             cursor: uit ? 'default' : 'pointer', touchAction: 'manipulation', WebkitTapHighlightColor: 'transparent',
           })
@@ -218,8 +219,8 @@ export default function PeriodStatsBar({
                 <ChevronLeft size={22} strokeWidth={2.8} />
               </button>
               <div style={{ position: 'relative', display: 'inline-flex', alignItems: 'center', alignSelf: 'stretch', padding: '0 0.3rem' }}>
-                <CalendarCheck size={19} color="rgba(255,255,255,0.6)" style={{ flexShrink: 0, marginRight: 7 }} />
-                <span style={{ fontSize: '1.15rem', fontWeight: 900, color: '#fff', whiteSpace: 'nowrap', minWidth: 96, textAlign: 'center' }}>{periodeNaam(period, stap)}</span>
+                {!isMobile && <CalendarCheck size={19} color="rgba(255,255,255,0.6)" style={{ flexShrink: 0, marginRight: 7 }} />}
+                <span style={{ fontSize: isMobile ? '0.95rem' : '1.15rem', fontWeight: 900, color: '#fff', whiteSpace: 'nowrap', minWidth: isMobile ? 70 : 96, textAlign: 'center' }}>{periodeNaam(period, stap)}</span>
                 <ChevronDown size={16} color="rgba(255,255,255,0.5)" style={{ flexShrink: 0, marginLeft: 6 }} />
                 <select value={period === 'lastMonth' ? 'month' : period} onChange={(e) => setPeriod(e.target.value)} aria-label="Periode"
                   style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', opacity: 0, cursor: 'pointer', border: 'none', background: 'transparent', fontFamily: 'inherit' }}>
@@ -237,7 +238,7 @@ export default function PeriodStatsBar({
   })()
 
   return (
-    <div style={{ padding: isMobile ? '0.6rem 0.75rem' : (verbergControls ? '0.25rem 1rem 0' : '0.7rem 1rem'), borderBottom: !isMobile && verbergControls ? 'none' : '1px solid rgba(255,255,255,0.06)' }}>
+    <div style={{ padding: isMobile ? '0.15rem 0.25rem 0.5rem' : (verbergControls ? '0.25rem 1rem 0' : '0.7rem 1rem'), borderBottom: !isMobile && verbergControls ? 'none' : '1px solid rgba(255,255,255,0.06)' }}>
 {!verbergControls && (
         <>
       {/* Rij 1 — periode als dropdown, daarnaast de knop naar alle stats.
@@ -288,9 +289,14 @@ export default function PeriodStatsBar({
         </div>
       )}
 
-      {periodeInRij && isMobile && <div style={{ display: 'flex', justifyContent: 'center' }}>{periodeKnop}</div>}
+      {periodeInRij && isMobile && (
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+          {periodeKnop}
+          {naastPeriode && <div style={{ flex: 1, minWidth: 0, overflowX: 'auto', WebkitOverflowScrolling: 'touch', scrollbarWidth: 'none', display: 'flex' }}>{naastPeriode}</div>}
+        </div>
+      )}
       {/* Rij 2 — stats: gekleurd icoon (welke) + getal; label als tooltip */}
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: isMobile || periodeInRij ? 'center' : 'flex-start', gap: isMobile ? 9 : 18, overflowX: 'auto', WebkitOverflowScrolling: 'touch', marginTop: !isMobile && verbergControls ? 0 : 10, paddingBottom: 2 }}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: isMobile || periodeInRij ? 'safe center' : 'flex-start', gap: isMobile ? 9 : 18, overflowX: 'auto', WebkitOverflowScrolling: 'touch', marginTop: !isMobile && verbergControls ? 0 : 10, paddingBottom: 2 }}>
         {periodeInRij && !isMobile && periodeKnop}
         {items.map((it) => {
           // Doel voor de huidige periode (alleen dag/week). Toont "/ doel"

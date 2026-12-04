@@ -419,6 +419,7 @@ export default function LeadManagement({ db, isMobile, coachId, user }) {
             onSelectLeadView={setActiveView}
             onOpenSOP={openSOP}
             sopOpen={!isMobile && sopPaneel}
+            sopVenster={showSOP && sopSupabase ? <LeadSOP supabase={sopSupabase} isMobile={isMobile} onClose={() => setShowSOP(false)} /> : null}
             sopKolom={!isMobile && sopPaneel && sopSupabase
               ? <LeadSOP kolom supabase={sopSupabase} isMobile={false} onClose={openSOP} />
               : null}
@@ -497,7 +498,8 @@ export default function LeadManagement({ db, isMobile, coachId, user }) {
         )}
       </div>
 
-      {showSOP && <LeadSOP supabase={sopSupabase} isMobile={isMobile} onClose={() => setShowSOP(false)} />}
+      {/* Op het bord rendert KanbanBoard de SOP zelf (gekoppeld aan de dag); elders hier. */}
+      {showSOP && activeView !== 'kanban' && <LeadSOP supabase={sopSupabase} isMobile={isMobile} onClose={() => setShowSOP(false)} />}
 
       <style>{`
         @keyframes lmSpin {
