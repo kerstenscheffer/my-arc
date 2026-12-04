@@ -33,6 +33,9 @@ import StartCampaignModal from '../StartCampaignModal'
 import WeekStatsModal from '../WeekStatsModal'
 import ContentChecklist from '../ContentChecklist'
 import { opvolgStatus, toolSoortMap } from './opvolgen'
+import { sectieIcoon, statKleuren } from './sectieIcoon'
+import SectieLabel from './SectieLabel'
+import { useSectieLabels } from './useSectieLabels'
 
 // Ads-overzicht (challenge-advertenties per hook) klapt open tussen de
 // zoekbalk en de secties. Lazy: pas laden als je op Ads klikt.
@@ -483,6 +486,8 @@ export default function KanbanBoard({
     window.addEventListener('resize', op)
     return () => window.removeEventListener('resize', op)
   }, [isMobile])
+  // Labels van Gino bovenaan een kolom (bv. DM vandaag: wie erin staan, wat hij nakeek).
+  const sectieLabels = useSectieLabels(db?.supabase || leadService?.db?.supabase)
   const MAX_VISIBLE_LEADS = isMobile ? 5 : Math.max(5, Math.floor((schermHoogte - 310) / 112))
   const SECTIE_DREMPEL = 250
 
@@ -1910,14 +1915,20 @@ export default function KanbanBoard({
                     <GripVertical size={13} />
                   </div>
                 )}
-                <div style={{ width: '7px', height: '7px', borderRadius: '50%', background: section.color, flexShrink: 0 }} />
+                {/* Icoon per sectie (zelfde als de stat erboven); anders de stip. */}
+                {(() => {
+                  const { Icon } = sectieIcoon(section.title)
+                  return Icon
+                    ? <Icon size={14} strokeWidth={2.6} color={section.color} style={{ flexShrink: 0 }} />
+                    : <div style={{ width: '7px', height: '7px', borderRadius: '50%', background: section.color, flexShrink: 0 }} />
+                })()}
                 <h3 style={{
                   fontSize: isMobile ? '0.75rem' : '0.8rem', fontWeight: '700',
                   color: section.color, margin: 0,
                   overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
                   flex: 1, display: 'flex', alignItems: 'center', gap: '0.3rem'
                 }}>
-                  {section.title}
+                  {sectieIcoon(section.title).titel}
                 </h3>
 
                 {/* Count */}
@@ -1980,6 +1991,8 @@ export default function KanbanBoard({
                   </button>
                 </div>
               )}
+
+              {sectieLabels[section.id] && <SectieLabel label={sectieLabels[section.id]} kleur={section.color} />}
 
               {/* Leads */}
               <div style={{
@@ -2089,6 +2102,7 @@ export default function KanbanBoard({
           {!isMobile && <PeriodStatsBar
                 leadService={leadService} coachId={coachId} isMobile={isMobile} refreshKey={statsRefreshKey}
                 verbergControls
+                kleuren={statKleuren(sections)}
                 period={statsPeriode} onPeriodChange={setStatsPeriode}
                 customRange={statsRange} onCustomRange={setStatsRange}
               />}
@@ -2127,6 +2141,7 @@ export default function KanbanBoard({
                 <PeriodStatsBar
                 leadService={leadService} coachId={coachId} isMobile={isMobile} refreshKey={statsRefreshKey}
                 verbergControls
+                kleuren={statKleuren(sections)}
                 period={statsPeriode} onPeriodChange={setStatsPeriode}
                 customRange={statsRange} onCustomRange={setStatsRange}
               />
@@ -2758,6 +2773,7 @@ export default function KanbanBoard({
                 <PeriodStatsBar
                 leadService={leadService} coachId={coachId} isMobile={isMobile} refreshKey={statsRefreshKey}
                 verbergControls
+                kleuren={statKleuren(sections)}
                 period={statsPeriode} onPeriodChange={setStatsPeriode}
                 customRange={statsRange} onCustomRange={setStatsRange}
               />

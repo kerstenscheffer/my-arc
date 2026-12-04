@@ -76,6 +76,7 @@ function rangeFor(period, custom) {
 // alleen nog de cijfers. Zonder die props stuurt hij zichzelf aan, zoals
 // eerst.
 export default function PeriodStatsBar({
+  kleuren = null,
   leadService, coachId, isMobile, refreshKey = 0,
   period: periodProp = null, onPeriodChange = null,
   customRange: customProp = null, onCustomRange = null,
@@ -167,6 +168,8 @@ export default function PeriodStatsBar({
     // No-shows, call afgewezen en niet geschikt staan niet meer in de balk;
     // die kijk je na in het statistiekenvenster, niet de hele dag door.
   ]
+  // Kleur van de bijbehorende kanban-sectie (zie kanban/sectieIcoon.js).
+  if (kleuren) for (const it of items) if (kleuren[it.key]) it.color = kleuren[it.key]
   const PERIOD_SHORT = { day: 'Vandaag', week: 'Week', month: 'Maand', lastMonth: 'Vorige', custom: 'Datum' }
   const pill = (active) => ({ flexShrink: 0, minHeight: 32, padding: '0 0.7rem', borderRadius: 9, cursor: 'pointer', fontSize: '0.72rem', fontWeight: 800, display: 'inline-flex', alignItems: 'center', gap: 5, touchAction: 'manipulation', WebkitTapHighlightColor: 'transparent', background: active ? 'rgba(255,215,0,0.16)' : 'rgba(255,255,255,0.04)', border: `1px solid ${active ? 'rgba(255,215,0,0.45)' : 'rgba(255,255,255,0.08)'}`, color: active ? GOLD : 'rgba(255,255,255,0.62)' })
   const dateInput = { background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,215,0,0.3)', borderRadius: 6, color: '#fff', fontSize: '0.8rem', fontWeight: 700, padding: '0.35rem 0.5rem', fontFamily: 'inherit', outline: 'none', colorScheme: 'dark' }

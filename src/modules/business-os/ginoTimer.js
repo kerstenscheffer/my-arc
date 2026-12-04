@@ -114,10 +114,16 @@ export function useGinoTimer() {
     ontgrendelGeluid()
     if (stand && !stand.eind) zet({ ...stand, eind: Date.now() + (stand.rest || 0), rest: null })
   }, [stand, zet])
+  // Ook negatief (-10 knop, 4 dec 2026): er blijft altijd minstens 1 minuut over.
+  // Gepauzeerd blijft gepauzeerd.
   const verleng = useCallback((minuten) => {
     if (!stand) return
-    const ms = minuten * 60000
-    zet({ ...stand, totaal: stand.totaal + ms, eind: Date.now() + restVan(stand) + ms, rest: null })
+    const oud = restVan(stand)
+    const nieuw = Math.max(minuten < 0 ? Math.min(oud, 60000) : 0, oud + minuten * 60000)
+    const totaal = Math.max(nieuw, stand.totaal + (nieuw - oud))
+    zet(stand.eind
+      ? { ...stand, totaal, eind: Date.now() + nieuw, rest: null }
+      : { ...stand, totaal, eind: null, rest: nieuw })
   }, [stand, zet])
   const sluit = useCallback(() => zet(null), [zet])
 

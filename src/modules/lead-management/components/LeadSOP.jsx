@@ -8,7 +8,7 @@
 // (`kolom`). Telefoon: als venster.
 
 import { useEffect, useRef, useState } from 'react'
-import { Check, Pencil, Plus, Trash2, Loader2, X } from 'lucide-react'
+import { Check, Pencil, Plus, Trash2, Loader2, X, ListChecks } from 'lucide-react'
 import { Venster, VensterKop, VensterVoet, Knop } from '../../../components/arc-ui'
 
 const SLEUTEL = 'leads'
@@ -26,6 +26,13 @@ export default function LeadSOP({ supabase, isMobile, onClose, kolom = false }) 
   const [bewerk, setBewerk] = useState(null)   // array met concept-regels, of null
   const [bezig, setBezig] = useState(false)
   const [af, setAf] = useState(leesAf)
+  // Afvinken geldt per dag: blijft het bord over middernacht open, dan begint
+  // de lijst vanzelf opnieuw.
+  const [dag, setDag] = useState(vandaag)
+  useEffect(() => {
+    const t = setInterval(() => { if (vandaag() !== dag) { setDag(vandaag()); setAf(leesAf()) } }, 60000)
+    return () => clearInterval(t)
+  }, [dag])
   const velden = useRef([])
   const focusOp = useRef(null)
 
@@ -92,18 +99,23 @@ export default function LeadSOP({ supabase, isMobile, onClose, kolom = false }) 
         border: '1px solid rgba(255,255,255,0.06)', borderRadius: 12, display: 'flex', flexDirection: 'column', overflow: 'hidden',
       }}>
         {/* Kop zoals een sectie: stip, naam, teller, knoppen. */}
-        <div style={{ padding: '0.5rem 0.75rem', borderBottom: `2px solid ${KLEUR}`, display: 'flex', alignItems: 'center', gap: '0.375rem', flexShrink: 0 }}>
-          <div style={{ width: 7, height: 7, borderRadius: '50%', background: KLEUR, flexShrink: 0 }} />
-          <h3 style={{ margin: 0, flex: 1, minWidth: 0, fontSize: '0.8rem', fontWeight: 700, color: KLEUR, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+        <div style={{ padding: '0.5rem 0.75rem', display: 'flex', alignItems: 'center', gap: '0.375rem', flexShrink: 0 }}>
+          <ListChecks size={14} strokeWidth={2.6} color={KLEUR} style={{ flexShrink: 0 }} />
+          <h3 style={{ margin: 0, flex: 1, minWidth: 0, fontSize: '0.85rem', fontWeight: 900, color: '#fff', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
             {bewerk ? 'SOP aanpassen' : 'SOP'}
           </h3>
           {!bewerk && regels?.length > 0 && (
-            <span style={{ fontSize: '0.6rem', fontWeight: 800, color: KLEUR, opacity: 0.8 }}>{klaar}/{regels.length}</span>
+            <span style={{ fontSize: '0.75rem', fontWeight: 900, color: klaar === regels.length ? KLEUR : '#fff' }}>{klaar === regels.length ? 'Klaar ✓' : `${klaar}/${regels.length}`}</span>
           )}
           {!bewerk && regels && <button type="button" onClick={startBewerk} title="SOP aanpassen" aria-label="SOP aanpassen" style={kopKnop}><Pencil size={11} /></button>}
           {!bewerk && <button type="button" onClick={onClose} title="SOP inklappen" aria-label="SOP inklappen" style={kopKnop}><X size={12} /></button>}
         </div>
 
+        {/* Voortgang van vandaag: de lijn onder de kop vult zich groen. */}
+        <div role="progressbar" aria-label="SOP vandaag" aria-valuemin={0} aria-valuemax={regels?.length || 0} aria-valuenow={klaar}
+          style={{ height: 3, flexShrink: 0, background: 'rgba(255,255,255,0.14)' }}>
+          <div style={{ height: '100%', width: `${regels?.length && !bewerk ? (klaar / regels.length) * 100 : 0}%`, background: KLEUR, transition: 'width 0.35s ease', boxShadow: klaar && regels && klaar === regels.length ? `0 0 8px ${KLEUR}` : 'none' }} />
+        </div>
         <div style={{ padding: '0.5rem', flex: 1, minHeight: 0, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
           {regels === null && (
             <div style={{ display: 'flex', justifyContent: 'center', padding: '1.5rem 0' }}><Loader2 size={20} color="#fff" style={{ animation: 'sopDraai 1s linear infinite' }} /><style>{'@keyframes sopDraai { to { transform: rotate(360deg) } }'}</style></div>
