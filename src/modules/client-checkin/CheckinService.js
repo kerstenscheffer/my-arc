@@ -1,5 +1,5 @@
 // src/modules/client-checkin/CheckinService.js
-import { trajectLoopt, TRAJECT_KOLOMMEN } from './trajectStatus'
+import { krijgtCheckin, TRAJECT_KOLOMMEN } from './trajectStatus'
 import { lokaleDatum } from '../../utils/tijd'
 // UPDATED: Support voor section_details JSONB
 // Features: Per-sectie struggles, afspraken, coach notes
@@ -379,7 +379,7 @@ export default class CheckinService {
       // Alleen wie echt loopt. Zonder deze zeef stonden hier ook de mensen
       // van wie het account wel bestaat maar het traject nog niet begonnen
       // is — die kunnen per definitie niet te laat zijn.
-      const clients = alleClients.filter(trajectLoopt)
+      const clients = alleClients.filter(krijgtCheckin)
       if (clients.length === 0) return []
 
       // Parallelliseer: 1 query per client tegelijk i.p.v. sequentieel

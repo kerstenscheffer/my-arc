@@ -4,7 +4,7 @@ import zichtbaarPollen from '../../utils/zichtbaarPollen';
 import FeedbackBlad from '../workout/bouwfase/FeedbackBlad'
 import { zoekNavraag, navraagWeg } from '../workout/bouwfase/trainingNavraag'
 import CheckinService from '../client-checkin/CheckinService'
-import { trajectLoopt } from '../client-checkin/trajectStatus'
+import { krijgtCheckin } from '../client-checkin/trajectStatus'
 import { checkinWeek } from '../client-checkin/checkinWeek'
 import { vraagFotosOpen } from '../progress/fotosOpenen'
 
@@ -152,7 +152,7 @@ export default function NotificationWidget({ db, clientId, currentPage = 'all', 
   useEffect(() => {
     // checkinVersie > 0 = er is zojuist een check-in opgeslagen: melding weg.
     if (checkinVersie > 0) { setCheckin(null); return }
-    if (!client?.id || !db?.supabase || (!onCheckin && !meekijk) || !trajectLoopt(client)) { setCheckin(null); return }
+    if (!client?.id || !db?.supabase || (!onCheckin && !meekijk) || !krijgtCheckin(client)) { setCheckin(null); return }
     let leeft = true
     new CheckinService(db).hasCheckinSinceLastFriday(client.id).then(al => {
       if (!leeft || al) return

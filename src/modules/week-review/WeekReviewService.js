@@ -15,7 +15,7 @@
 // terugschuiven en dan mist er een training op de rand van de week.
 
 import { est8Rep } from '../coach-command-center/components/insight/workoutChartUtils'
-import { trajectLoopt } from '../client-checkin/trajectStatus'
+import { krijgtCheckin } from '../client-checkin/trajectStatus'
 import {
   maakConfig, trendReeks, weekBeoordelingen, planSegmenten, weergaveStatus, advies,
   STATUS_TEKST,
@@ -103,7 +103,7 @@ export async function haalWeek(db, coachId, maandagIso) {
   const alle = await db.getAllClients()
   const klanten = (alle || [])
     .filter(c => c.email !== 'demo@myarcfitness.internal')
-    .filter(trajectLoopt)
+    .filter(krijgtCheckin)
   if (klanten.length === 0) return { klanten: [], week }
 
   const ids = klanten.map(c => c.id)

@@ -21,7 +21,7 @@ import React, { useEffect, useState, useRef } from 'react'
 import { createPortal } from '../paginaPortal'
 import { ClipboardCheck, X, ArrowRight, AlertCircle } from 'lucide-react'
 import CheckinService from '../../modules/client-checkin/CheckinService'
-import { trajectLoopt } from '../../modules/client-checkin/trajectStatus'
+import { krijgtCheckin } from '../../modules/client-checkin/trajectStatus'
 
 const daysSinceLastFriday = () => {
   const day = new Date().getDay() // 0=Sun..6=Sat
@@ -73,7 +73,7 @@ export default function CheckinReminderPopup({ client, db, onOpen, isMobile: pro
     const evaluate = async () => {
       // Geen lopend traject = niets te laat. Mensen met alleen een account
       // kregen hier anders de 'overdue'-melding te zien.
-      if (!trajectLoopt(client)) {
+      if (!krijgtCheckin(client)) {
         setPhase('hidden')
         return
       }

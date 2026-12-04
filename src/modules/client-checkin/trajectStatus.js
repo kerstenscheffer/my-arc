@@ -47,6 +47,19 @@ export function trajectLoopt(client) {
   return start.getTime() <= Date.now()
 }
 
+/**
+ * Krijgt deze klant de wekelijkse check-in? (4 dec 2026, app-issue 61f22b19)
+ * Alleen met een lopend traject én een pakket mét check-in: pakket 'app'
+ * (clients.pakket) en app-abonnees (clients.app_abonnee) hebben geen check-in.
+ * Ontbreekt pakket in de select, dan telt de klant gewoon mee (oude gedrag).
+ */
+export function krijgtCheckin(client) {
+  if (!trajectLoopt(client)) return false
+  if (client.pakket === 'app') return false
+  if (client.app_abonnee === true) return false
+  return true
+}
+
 // Kolommen die trajectLoopt nodig heeft. Wie een smalle select doet moet
 // deze meenemen, anders valt iedereen af omdat de velden ontbreken.
-export const TRAJECT_KOLOMMEN = 'coaching_start_date, coaching_total_weeks, coaching_status, coaching_onbeperkt'
+export const TRAJECT_KOLOMMEN = 'coaching_start_date, coaching_total_weeks, coaching_status, coaching_onbeperkt, pakket, app_abonnee'
