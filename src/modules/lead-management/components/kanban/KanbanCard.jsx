@@ -650,7 +650,9 @@ export default function KanbanCard({
           display: 'flex', 
           alignItems: 'center', 
           gap: '0.375rem',
-          padding: isMobile ? '0.5rem 0.625rem' : '0.5rem 0.75rem',
+          // Vaste hoogte: elke kaart even hoog, wat er ook in de regel staat.
+          height: isMobile ? 38 : 34, boxSizing: 'border-box',
+          padding: isMobile ? '0 0.625rem' : '0 0.75rem',
           borderBottom: '1px solid rgba(255,255,255,0.06)'
         }}>
           {/* Contacted-today checkbox verwijderd — functie wordt niet meer
@@ -749,13 +751,13 @@ export default function KanbanCard({
             title="Klik: koud → warm → hot → koud"
             style={{
               display: 'inline-flex', alignItems: 'center', gap: 4,
-              padding: '2px 7px',
-              background: 'rgba(255,255,255,0.05)',
-              border: '1px solid rgba(255,255,255,0.12)',
-              borderRadius: 999,
-              fontSize: '0.58rem',
+              flexShrink: 0, height: 28,
+              padding: '0 4px',
+              background: 'transparent',
+              border: 'none',
+              fontSize: isMobile ? '0.7rem' : '0.66rem',
               fontWeight: 800,
-              color: 'rgba(255,255,255,0.7)',
+              color: '#fff',
               letterSpacing: '0.04em',
               cursor: 'pointer',
               touchAction: 'manipulation',
@@ -763,8 +765,8 @@ export default function KanbanCard({
               lineHeight: 1.4
             }}
           >
-            {/* Alleen een stip houdt de kleur; het vak eromheen schreeuwde. */}
-            <span style={{ width: 6, height: 6, borderRadius: '50%', background: tempConfig.color, flexShrink: 0 }} />
+            {/* Alleen een stip houdt de kleur; geen vak eromheen. */}
+            <span style={{ width: 7, height: 7, borderRadius: '50%', background: tempConfig.color, flexShrink: 0 }} />
             {tempConfig.label}
           </button>
 

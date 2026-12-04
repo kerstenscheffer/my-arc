@@ -461,10 +461,6 @@ export default function KanbanBoard({
   // "Follow up stil"-sectie: leads die 3 dagen stil staan en al 1x opgevolgd
   // zijn, gaan hierheen zodat de opvolg-werklijst zuiver blijft.
   const [followupStilSection, setFollowupStilSection] = useState(null)
-  const followupStilAutoCreatedRef = useRef(false)
-  // Tracks whether we've already attempted to auto-create the default snooze
-  // section this session, so the effect below stays idempotent if it re-fires
-  // (e.g. after sections state updates).
   const [isFullscreen, setIsFullscreen] = useState(false)
   const [salesCallLead, setSalesCallLead] = useState(null)
   const fullscreenContentRef = useRef(null)
@@ -626,38 +622,13 @@ export default function KanbanBoard({
   // of 'parkeer' in de titel bestond — daardoor kwam die kolom telkens terug
   // nadat je 'm had weggegooid (drie stuks in de database).
 
-  // "Follow up stil"-sectie vinden, of eenmalig auto-aanmaken (zelfde patroon
-  // als snooze). Hierheen verplaatsen leads die 3 dagen stil staan zodra ze
-  // hun opvolg-bericht krijgen.
+  // "Follow up stil"-sectie vinden. Hierheen verplaatsen leads die 3 dagen
+  // stil staan zodra ze hun opvolg-bericht krijgen. Niet meer automatisch
+  // aanmaken (4 dec 2026): Marcels bord maakte er zo drie extra aan. De
+  // database laat per team nog maar één zo'n sectie toe.
   useEffect(() => {
-    if (sections.length === 0) return
-    const found = sections.find(s => isFollowupStilTitle(s.title))
-    if (found) { setFollowupStilSection(found); return }
-    setFollowupStilSection(null)
-    if (!coachId || !leadService || followupStilAutoCreatedRef.current || loading) return
-    followupStilAutoCreatedRef.current = true
-    ;(async () => {
-      try {
-        const ns = await leadService.ensureSystemSection(coachId, {
-          title: '📵 Follow up stil',
-          color: '#f97316',
-          position: sections.filter(s => s.id !== 'unassigned').length,
-        })
-        const sectionWithLeads = { ...ns, leads: [] }
-        const update = (prev) => {
-          const u = prev.find(s => s.id === 'unassigned')
-          const others = prev.filter(s => s.id !== 'unassigned')
-          return [...others, sectionWithLeads, ...(u ? [u] : [])]
-        }
-        setSections(update)
-        setOriginalSections(update)
-        setFollowupStilSection(sectionWithLeads)
-      } catch (e) {
-        console.error('Auto-create Follow up stil section failed:', e)
-        followupStilAutoCreatedRef.current = false
-      }
-    })()
-  }, [sections, coachId, leadService, loading, setSections])
+    setFollowupStilSection(sections.find(s => isFollowupStilTitle(s.title)) || null)
+  }, [sections])
 
   useEffect(() => {
     const handleScroll = () => setShowScrollTop(window.scrollY > 300)
@@ -667,11 +638,16 @@ export default function KanbanBoard({
 
   const scrollToTop = () => window.scrollTo({ top: 0, behavior: 'smooth' })
 
-  // Hot leads staan altijd bovenaan hun sectie (4 dec 2026, Kersten); binnen
-  // hot en binnen de rest blijft de gekozen sortering staan (sort is stabiel).
+  // Hot leads altijd bovenaan hun sectie, wie vandaag al opgevolgd is
+  // onderaan (4 dec 2026, Kersten). Binnen elke groep blijft de gekozen
+  // sortering staan (sort is stabiel).
   const getSortedLeads = (section) => {
-    const isHot = (l) => l.lead_temperature === 'hot'
-    return sorteerSectie(section).sort((a, b) => Number(isHot(b)) - Number(isHot(a)))
+    const vandaag = new Date().toDateString()
+    const rang = (l) => {
+      if (l.last_followup_sent_at && new Date(l.last_followup_sent_at).toDateString() === vandaag) return 2
+      return l.lead_temperature === 'hot' ? 0 : 1
+    }
+    return sorteerSectie(section).sort((a, b) => rang(a) - rang(b))
   }
 
   // Overkoepelende sort + filter (geldt voor alle secties). Filters eerst, dan sort.
