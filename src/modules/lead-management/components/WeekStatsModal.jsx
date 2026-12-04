@@ -9,7 +9,7 @@ import { useModalHost } from '../../../coach/ModalHost'
 import {
   X, ChevronLeft, ChevronRight, ChevronDown, Calendar, Zap, TrendingUp, Info,
   MessageCircle, Users, Phone, Trophy, Activity, BarChart3, PhoneCall,
-  Send, FileText, Percent, UserX, Eye, Download, LineChart as LineChartIcon, Hourglass,
+  Send, FileText, Percent, UserX, Eye, Download, Megaphone, LineChart as LineChartIcon, Hourglass,
   RotateCcw, Target, Save, UserPlus, CalendarCheck, Euro, Wallet, PhoneOff, XCircle, Check, Ban, Trash2,
   Table as TableIcon, Filter, Gift,
 } from 'lucide-react'
@@ -111,7 +111,7 @@ const pct = (num, den) => {
 
 // alleenOmzet: opent direct het omzet-scherm (vanaf het euro-icoon in de
 // stats-balk), zonder de statistieken eronder te laden. Sluiten = alles dicht.
-export default function WeekStatsModal({ isOpen, onClose, leadService, coachId, isMobile: propMobile, onTargetsSaved, alleenOmzet = false }) {
+export default function WeekStatsModal({ isOpen, onClose, leadService, coachId, isMobile: propMobile, onTargetsSaved, alleenOmzet = false, adsOpen = false, onWisselAds = null }) {
   const modalHost = useModalHost()
   const isMobile = propMobile ?? (typeof window !== 'undefined' && window.innerWidth <= 768)
   // periodMode bepaalt het venster rond anchorDate: dag, week (ma→zo), maand,
@@ -879,6 +879,18 @@ export default function WeekStatsModal({ isOpen, onClose, leadService, coachId, 
           >
             <Target size={18} strokeWidth={2.6} />
           </button>
+          {/* Ads-paneel boven het bord (stond eerst in de werkbalk). */}
+          {onWisselAds && (
+            <button onClick={onWisselAds} title={adsOpen ? 'Ads verbergen op het bord' : 'Ads tonen op het bord'} aria-pressed={adsOpen}
+              style={{
+                height: 38, flexShrink: 0, display: 'inline-flex', alignItems: 'center', gap: 6, padding: '0 0.7rem',
+                background: adsOpen ? '#fff' : 'transparent', border: 'none', borderRadius: 10,
+                color: adsOpen ? '#000' : '#fff', fontSize: '0.9rem', fontWeight: 900, fontFamily: 'inherit',
+                cursor: 'pointer', touchAction: 'manipulation', WebkitTapHighlightColor: 'transparent',
+              }}>
+              <Megaphone size={17} strokeWidth={2.6} /> Ads
+            </button>
+          )}
           <button
             onClick={async () => {
               if (pdfBusy || loading) return

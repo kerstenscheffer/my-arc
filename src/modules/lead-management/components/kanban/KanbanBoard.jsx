@@ -6,7 +6,7 @@
 import { useState, useEffect, useLayoutEffect, useCallback, useRef, useMemo, lazy, Suspense } from 'react'
 import { createPortal } from '../../../../client/paginaPortal'
 import { useModalHost } from '../../../../coach/ModalHost'
-import { Plus, Settings, ChevronDown, ChevronUp, ChevronLeft, ChevronRight, GripVertical, Save, RotateCcw, Users, Instagram, Search, X, ArrowUp, ArrowUpDown, Clock, Maximize2, Minimize2, CheckCircle, Send, Zap, Flame, Phone, SlidersHorizontal, BarChart3, Megaphone, Eye, EyeOff } from 'lucide-react'
+import { Plus, Settings, ChevronDown, ChevronUp, ChevronLeft, ChevronRight, GripVertical, Save, RotateCcw, Users, Instagram, Search, X, ArrowUp, ArrowUpDown, Clock, Maximize2, Minimize2, CheckCircle, Send, Zap, Flame, Phone, SlidersHorizontal, BarChart3, Megaphone, Eye, EyeOff, BookOpen } from 'lucide-react'
 import KanbanCard from './KanbanCard'
 import AddLeadModal from './AddLeadModal'
 import SaleValueModal from './SaleValueModal'
@@ -77,7 +77,7 @@ const G = {
 export default function KanbanBoard({
   leadService, db, coachId, isMobile, onUnsavedChanges, coachName = 'Coach',
   campaigns = [], activeCampaign = null,
-  leadViews = [], activeLeadView = 'kanban', onSelectLeadView, onOpenSOP,
+  leadViews = [], activeLeadView = 'kanban', onSelectLeadView, onOpenSOP, sopOpen = false, sopKolom = null,
 }) {
   const modalHost = useModalHost()
   const [viewMode, setViewMode] = useState('leads')
@@ -455,7 +455,11 @@ export default function KanbanBoard({
     measureLayout()
     window.addEventListener('scroll', onScroll, { passive: true })
     window.addEventListener('resize', measureLayout)
+    // Ook meten als alleen de plek smaller/breder wordt (SOP-paneel open/dicht).
+    const ro = typeof ResizeObserver !== 'undefined' && barSlotRef.current ? new ResizeObserver(() => measureLayout()) : null
+    if (ro) ro.observe(barSlotRef.current)
     return () => {
+      ro?.disconnect()
       window.removeEventListener('scroll', onScroll)
       window.removeEventListener('resize', measureLayout)
       if (raf) cancelAnimationFrame(raf)
@@ -471,7 +475,15 @@ export default function KanbanBoard({
   const [salesCallLead, setSalesCallLead] = useState(null)
   const fullscreenContentRef = useRef(null)
   
-  const MAX_VISIBLE_LEADS = 5
+  // Desktop: kolommen zo hoog als het scherm, dus ook meer kaarten zichtbaar.
+  const [schermHoogte, setSchermHoogte] = useState(() => window.innerHeight)
+  useEffect(() => {
+    if (isMobile) return
+    const op = () => setSchermHoogte(window.innerHeight)
+    window.addEventListener('resize', op)
+    return () => window.removeEventListener('resize', op)
+  }, [isMobile])
+  const MAX_VISIBLE_LEADS = isMobile ? 5 : Math.max(5, Math.floor((schermHoogte - 310) / 112))
   const SECTIE_DREMPEL = 250
 
   // ========================================
@@ -1974,7 +1986,7 @@ export default function KanbanBoard({
                 padding: '0.5rem', flex: 1, overflowY: 'auto',
                 display: 'flex', flexDirection: 'column', gap: '0.5rem',
                 minHeight: isFullscreenView ? '300px' : '200px',
-                maxHeight: isExpanded ? 'none' : (isFullscreenView ? '500px' : '600px')
+                maxHeight: isExpanded ? 'none' : (isFullscreenView ? '500px' : (isMobile ? '600px' : 'max(400px, calc(100vh - 310px))'))
               }}>
                 {section.gesloten ? (
                   // Grote sectie: niet standaard geladen. Leads die je in deze
@@ -2406,13 +2418,13 @@ export default function KanbanBoard({
               <BarChart3 size={14} />{!isMobile && ' Stats'}
             </button>
 
-            {/* Ads — klapt het ads-overzicht open boven de secties. Op telefoon
-                zit deze knop rechts in de sectie-slider. (Was: + Sectie.) */}
-            {!isMobile && (<>
+            {/* SOP — op de plek van de oude Ads-knop (4 dec 2026). Ads zit nu in
+                het Stats-scherm; op telefoon nog rechts in de sectie-slider. */}
+            {!isMobile && onOpenSOP && (<>
             <span style={{ width: 1, alignSelf: 'stretch', background: 'rgba(255,255,255,0.1)' }} />
-            <button onClick={wisselAds} title={adsOpen ? 'Ads verbergen' : 'Ads tonen'} aria-pressed={adsOpen}
-              style={{ flexShrink: 0, display: 'flex', alignItems: 'center', gap: 5, padding: '0 0.7rem', background: adsOpen ? '#fff' : 'transparent', border: 'none', color: adsOpen ? '#000' : 'rgba(255,255,255,0.7)', fontSize: '0.72rem', fontWeight: 800, cursor: 'pointer', minHeight: 34, touchAction: 'manipulation', WebkitTapHighlightColor: 'transparent' }}>
-              <Megaphone size={14} /> Ads
+            <button onClick={onOpenSOP} title={sopOpen ? 'SOP inklappen' : 'SOP rechts openen'} aria-pressed={sopOpen}
+              style={{ flexShrink: 0, display: 'flex', alignItems: 'center', gap: 5, padding: '0 0.7rem', background: sopOpen ? '#fff' : 'transparent', border: 'none', color: sopOpen ? '#000' : '#fff', fontSize: '0.72rem', fontWeight: 800, cursor: 'pointer', minHeight: 34, touchAction: 'manipulation', WebkitTapHighlightColor: 'transparent' }}>
+              <BookOpen size={14} /> SOP
             </button>
             </>)}
             </div>
@@ -2636,7 +2648,13 @@ export default function KanbanBoard({
             </div>
           )}
 
-          {loading ? boardLoader : renderKanbanColumns(false)}
+          {/* Desktop: SOP als vaste kolom rechts, naast de scrollende kolommen. */}
+          {sopKolom && !isMobile ? (
+            <div style={{ display: 'flex', alignItems: 'flex-start', gap: '0.75rem' }}>
+              <div style={{ flex: 1, minWidth: 0 }}>{loading ? boardLoader : renderKanbanColumns(false)}</div>
+              {sopKolom}
+            </div>
+          ) : (loading ? boardLoader : renderKanbanColumns(false))}
 
           {showAddLead && <AddLeadModal isMobile={isMobile} onClose={() => { setShowAddLead(false); setSelectedSectionForLead(null) }} onSubmit={handleAddLead} />}
           {showRapidAdd && (
@@ -2657,7 +2675,8 @@ export default function KanbanBoard({
           )}
           {/* Alle statistieken — hoort bij de Stats-knop in de werkbalk, dus
               hier en niet in de stats-balk (die is niet altijd zichtbaar). */}
-          <WeekStatsModal isOpen={statsVolledig} onClose={() => setStatsVolledig(false)} leadService={leadService} coachId={coachId} isMobile={isMobile} />
+          <WeekStatsModal isOpen={statsVolledig} onClose={() => setStatsVolledig(false)} leadService={leadService} coachId={coachId} isMobile={isMobile}
+            adsOpen={adsOpen} onWisselAds={() => { wisselAds(); setStatsVolledig(false) }} />
 
           {showSectionModal && <SectionModal isMobile={isMobile} section={selectedSection} onClose={() => { setShowSectionModal(false); setSelectedSection(null) }} onSubmit={selectedSection ? (u) => handleUpdateSection(selectedSection.id, u) : handleCreateSection} onDelete={selectedSection ? () => handleDeleteSection(selectedSection.id) : null} />}
         </div>

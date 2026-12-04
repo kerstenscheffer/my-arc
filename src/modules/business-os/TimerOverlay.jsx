@@ -154,7 +154,7 @@ function TimerVak({ timer }) {
             </button>
             <button type="button" onClick={stop} aria-label="Stoppen" title="Stoppen" style={{ ...TIK, minHeight: 36 }}><Square size={19} strokeWidth={3} /></button>
           </div>
-          <span aria-hidden style={{ position: 'absolute', left: 0, bottom: 0, height: 4, width: `${pct * 100}%`, background: GROEN, opacity: gepauzeerd ? 0.4 : 1, transition: 'width 1s linear' }} />
+          <span aria-hidden style={{ position: 'absolute', left: 0, bottom: 0, height: 4, width: `${pct * 100}%`, background: WIT, opacity: gepauzeerd ? 0.4 : 1, transition: 'width 1s linear' }} />
         </>
       )}
     </div>

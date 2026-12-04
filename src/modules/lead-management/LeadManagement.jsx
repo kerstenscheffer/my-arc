@@ -17,7 +17,7 @@ import campaignTrackingService from './CampaignTrackingService'
 import LeadAnalyticsDashboard from '../lead-analytics/LeadAnalyticsDashboard'
 import IntakeTab from './components/IntakeTab'
 import LeadMoreMenu from './components/LeadMoreMenu'
-import { SOPModal } from './components/DailyStatsBar'
+import LeadSOP from './components/LeadSOP'
 
 // GOLD THEME (consistent with CoachHub)
 const G = {
@@ -54,6 +54,13 @@ export default function LeadManagement({ db, isMobile, coachId, user }) {
   overzichtOpenRef.current = overzichtOpen
   const [moreTabsOpen, setMoreTabsOpen] = useState(false)
   const [showSOP, setShowSOP] = useState(false)
+  // Desktop: SOP als kolom rechts naast de kanban-kolommen, open/dicht onthouden.
+  const [sopPaneel, setSopPaneel] = useState(() => { try { return localStorage.getItem('leadSopPaneel') !== 'false' } catch { return true } })
+  const openSOP = () => {
+    if (isMobile) { setShowSOP(true); return }
+    setSopPaneel(v => { try { localStorage.setItem('leadSopPaneel', String(!v)) } catch { /* privémodus */ } return !v })
+  }
+  const sopSupabase = db?.supabase || leadService?.db?.supabase
   const [leads, setLeads] = useState([])
   const [selectedLeads, setSelectedLeads] = useState([])
   const [loading, setLoading] = useState(true)
@@ -331,8 +338,10 @@ export default function LeadManagement({ db, isMobile, coachId, user }) {
   // ============================================
   return (
     <div style={{
-      maxWidth: '1400px',
+      // Desktop: hele schermbreedte; rechts ruimte voor de zwevende knoppen (meldingen, issues).
+      maxWidth: isMobile ? '1400px' : 'none',
       margin: '0 auto',
+      paddingRight: isMobile ? 0 : 52,
       transform: 'translateZ(0)'
     }}>
       {/* Datum + stats staan nu samengevoegd in de PeriodStatsBar (in de kanban-
@@ -388,7 +397,7 @@ export default function LeadManagement({ db, isMobile, coachId, user }) {
           toolbar). Zo kun je vanaf elke view terug naar Kanban of een andere view. */}
       {activeView !== 'kanban' && (
         <div style={{ padding: isMobile ? '0.5rem 1rem' : '0.5rem 1.5rem', borderBottom: '1px solid rgba(255,255,255,0.04)', display: 'flex', alignItems: 'center', gap: '0.5rem', position: 'relative', zIndex: 30 }}>
-          <LeadMoreMenu views={TABS} activeView={activeView} onSelect={setActiveView} onOpenSOP={() => setShowSOP(true)} isMobile={isMobile} align="left" />
+          <LeadMoreMenu views={TABS} activeView={activeView} onSelect={setActiveView} onOpenSOP={openSOP} isMobile={isMobile} align="left" />
         </div>
       )}
 
@@ -408,7 +417,11 @@ export default function LeadManagement({ db, isMobile, coachId, user }) {
             leadViews={TABS}
             activeLeadView={activeView}
             onSelectLeadView={setActiveView}
-            onOpenSOP={() => setShowSOP(true)}
+            onOpenSOP={openSOP}
+            sopOpen={!isMobile && sopPaneel}
+            sopKolom={!isMobile && sopPaneel && sopSupabase
+              ? <LeadSOP kolom supabase={sopSupabase} isMobile={false} onClose={openSOP} />
+              : null}
           />
         )}
 
@@ -484,7 +497,7 @@ export default function LeadManagement({ db, isMobile, coachId, user }) {
         )}
       </div>
 
-      {showSOP && <SOPModal isMobile={isMobile} onClose={() => setShowSOP(false)} />}
+      {showSOP && <LeadSOP supabase={sopSupabase} isMobile={isMobile} onClose={() => setShowSOP(false)} />}
 
       <style>{`
         @keyframes lmSpin {
