@@ -151,19 +151,22 @@ export default class SmartLoggingService {
     // Planstand (13 nov 2026): de maaltijd wordt klaargezet voor `planDatum`
     // in plaats van gelogd. Hij telt pas mee als de klant op "Gegeten" tikt
     // (GeplandBlok); tot dan staat de hele rij als payload in geplande_maaltijden.
+    // `planDatums` (4 dec 2026): dezelfde maaltijd in één keer op meerdere
+    // dagen (elke dag, wekelijks, eigen keuze). Zonder lijst alleen planDatum.
     if (this.planDatum) {
+      const datums = [...new Set([this.planDatum, ...(this.planDatums || [])])]
       const { data: gepland, error: planFout } = await this.supabase
         .from('geplande_maaltijden')
-        .insert({
-          client_id: payload.client_id, datum: this.planDatum,
+        .insert(datums.map(datum => ({
+          client_id: payload.client_id, datum,
           meal_type: payload.meal_type, meal_name: payload.meal_name,
           calories: payload.calories, protein: payload.protein, carbs: payload.carbs, fat: payload.fat,
           amount: payload.amount, per_unit: payload.per_unit, image_url: payload.image_url,
           payload,
-        })
-        .select('id').single()
+        })))
+        .select('id')
       if (planFout) throw planFout
-      return { ...payload, id: gepland.id, _gepland: true }
+      return { ...payload, id: gepland?.[0]?.id, _gepland: true, _aantalDagen: datums.length }
     }
 
     const { data, error } = await this.supabase

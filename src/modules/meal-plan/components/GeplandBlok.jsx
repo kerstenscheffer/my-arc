@@ -7,7 +7,7 @@
 // de rij naar consumed_meals, precies zoals bij gewoon loggen.
 
 import { useCallback, useEffect, useState } from 'react'
-import { Plus, Check, X } from 'lucide-react'
+import { Plus, Check, X, Copy } from 'lucide-react'
 import { foodImageFallback } from '../foodImageFallback'
 
 const MOMENTEN = [
@@ -48,6 +48,10 @@ export default function GeplandBlok({ db, client, datum, magLoggen, versie = 0, 
   // (16 nov 2026, feedback van een klant: vooraf gepland, maar hoeveel was het?).
   const [open, setOpen] = useState(null)
   const [invoer, setInvoer] = useState('')
+  // Kopiëren naar andere dagen (4 dec 2026, app-issue 4bcd1463: "meerdere dagen").
+  const [kopieOpen, setKopieOpen] = useState(false)
+  const [kopieDagen, setKopieDagen] = useState(() => new Set())
+  const [kopieKlaar, setKopieKlaar] = useState(null)
 
   const laad = useCallback(async () => {
     if (!db?.supabase || !client?.id || !datum) return
@@ -116,6 +120,27 @@ export default function GeplandBlok({ db, client, datum, magLoggen, versie = 0, 
     setBezig(null)
   }
 
+  // De 7 dagen na deze dag als keuze.
+  const dagIso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+  const volgendeDagen = Array.from({ length: 7 }, (_, i) => {
+    const d = new Date(`${datum}T12:00:00`); d.setDate(d.getDate() + i + 1)
+    return { iso: dagIso(d), label: d.toLocaleDateString('nl-NL', { weekday: 'short', day: 'numeric' }).replace('.', '') }
+  })
+  const kopieer = async () => {
+    if (!kopieDagen.size) return
+    setBezig('kopie'); setFout(null)
+    const nieuw = [...kopieDagen].flatMap(iso => rijen.map(r => ({
+      client_id: client.id, datum: iso, meal_type: r.meal_type, meal_name: r.meal_name,
+      calories: r.calories, protein: r.protein, carbs: r.carbs, fat: r.fat,
+      amount: r.amount, per_unit: r.per_unit, image_url: r.image_url, payload: r.payload,
+    })))
+    const { error } = await db.supabase.from('geplande_maaltijden').insert(nieuw)
+    setBezig(null)
+    if (error) { console.error('Kopiëren mislukt:', error); setFout('Kopiëren lukte niet. Probeer het nog eens.'); return }
+    setKopieKlaar(kopieDagen.size); setKopieOpen(false); setKopieDagen(new Set())
+    setTimeout(() => setKopieKlaar(null), 3000)
+  }
+
   // Niets gepland: geen blok. Inplannen doe je op de lege vakken in het dagschema.
   if (rijen.length === 0) return null
   const zij = isMobile ? '0.9rem' : '1.25rem'
@@ -130,7 +155,35 @@ export default function GeplandBlok({ db, client, datum, magLoggen, versie = 0, 
             {rond(gepland.calories)} kcal · {rond(gepland.protein)} E · {rond(gepland.carbs)} K · {rond(gepland.fat)} V
           </span>
         )}
+        <button onClick={() => setKopieOpen(o => !o)} aria-expanded={kopieOpen} style={{ flexShrink: 0, alignSelf: 'center', height: 32, padding: '0 0.7rem', display: 'flex', alignItems: 'center', gap: 5, borderRadius: 9, background: kopieOpen ? '#fff' : 'transparent', border: '1px solid rgba(255,255,255,0.25)', color: kopieOpen ? '#0a0a0a' : '#fff', fontFamily: 'inherit', fontSize: '0.76rem', fontWeight: 900, cursor: 'pointer', touchAction: 'manipulation' }}>
+          <Copy size={13} strokeWidth={2.8} /> Kopieer
+        </button>
       </div>
+      {kopieKlaar && (
+        <div style={{ margin: `0 ${zij} 6px`, fontSize: '0.8rem', fontWeight: 900, color: '#10b981' }}>
+          Gekopieerd naar {kopieKlaar} {kopieKlaar === 1 ? 'dag' : 'dagen'}
+        </div>
+      )}
+      {kopieOpen && (
+        <div style={{ margin: `0 ${isMobile ? '0.5rem' : '0.75rem'} 0.5rem`, padding: '0.6rem', background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 12 }}>
+          <div style={{ fontSize: '0.84rem', fontWeight: 900, color: '#fff', marginBottom: 8 }}>Deze dag ook plannen op:</div>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+            {volgendeDagen.map(d => {
+              const aan = kopieDagen.has(d.iso)
+              return (
+                <button key={d.iso} onClick={() => setKopieDagen(oud => { const n = new Set(oud); if (n.has(d.iso)) n.delete(d.iso); else n.add(d.iso); return n })}
+                  aria-pressed={aan}
+                  style={{ height: 36, padding: '0 0.75rem', borderRadius: 999, border: aan ? 'none' : '1px solid rgba(255,255,255,0.25)', background: aan ? '#fff' : 'transparent', color: aan ? '#0a0a0a' : '#fff', fontFamily: 'inherit', fontSize: '0.82rem', fontWeight: 900, cursor: 'pointer', touchAction: 'manipulation' }}>
+                  {d.label}
+                </button>
+              )
+            })}
+          </div>
+          <button onClick={kopieer} disabled={!kopieDagen.size || bezig === 'kopie'} style={{ width: '100%', marginTop: 10, height: 42, borderRadius: 10, border: 'none', background: kopieDagen.size ? '#fff' : 'rgba(255,255,255,0.15)', color: kopieDagen.size ? '#0a0a0a' : 'rgba(255,255,255,0.5)', fontFamily: 'inherit', fontSize: '0.88rem', fontWeight: 900, cursor: kopieDagen.size ? 'pointer' : 'default', touchAction: 'manipulation' }}>
+            {bezig === 'kopie' ? 'Bezig…' : kopieDagen.size ? `Kopieer naar ${kopieDagen.size} ${kopieDagen.size === 1 ? 'dag' : 'dagen'}` : 'Kies een of meer dagen'}
+          </button>
+        </div>
+      )}
 
       {MOMENTEN.map(([moment, label, slot]) => {
         const items = rijen.filter(r => momentVan(r) === moment)

@@ -3,6 +3,8 @@
 import React, { useState, useEffect, useMemo } from 'react'
 import { createPortal } from '../../../../client/paginaPortal'
 import { X, ArrowLeft, AlertCircle, Heart, Plus, CalendarCheck } from 'lucide-react'
+import PlanHerhaal from './PlanHerhaal'
+import { herhaalDatums } from './herhaalDatums'
 import FoodLogHeader from './FoodLogHeader'
 import SearchTab from './SearchTab'
 import QuickAddTab from './QuickAddTab'
@@ -54,6 +56,8 @@ export default function FoodLogModal({
   const [selectedItem, setSelectedItem] = useState(null)
   const [loggingService, setLoggingService] = useState(null)
   const [successData, setSuccessData] = useState(null)
+  // Herhalen bij inplannen (4 dec 2026): alleen deze dag, elke dag, wekelijks of eigen dagen.
+  const [herhaal, setHerhaal] = useState({ soort: 'een', weken: 4, dagen: [] })
   const [addIngredientCallback, setAddIngredientCallback] = useState(null)
   const [buildingMeal, setBuildingMeal] = useState(null)
   const [showFeedback, setShowFeedback] = useState(false)
@@ -218,6 +222,7 @@ export default function FoodLogModal({
 
       // Planstand: de service zet de maaltijd klaar in plaats van hem te loggen.
       loggingService.planDatum = planDatum || null
+      loggingService.planDatums = planDatum ? herhaalDatums(planDatum, herhaal) : null
       const result = await loggingService.logMeal(client.id, {
         name: logData.name,
         sourceId: logData.sourceId || null,
@@ -330,7 +335,9 @@ export default function FoodLogModal({
           </div>
           <div style={{ fontSize: isMobile ? '0.85rem' : '0.9rem', color: '#fff', fontWeight: 900, marginTop: '0.5rem', animation: 'flmFadeIn 0.3s ease 0.55s both' }}>
             {planDatum
-              ? `${successData.calories} kcal · ${MOMENT_LABELS[successData.meal_type] || 'Gepland'} op ${new Date(`${planDatum}T12:00:00`).toLocaleDateString('nl-NL', { weekday: 'long' })}`
+              ? (herhaalDatums(planDatum, herhaal).length > 1
+                ? `${successData.calories} kcal · ${MOMENT_LABELS[successData.meal_type] || 'Gepland'} op ${herhaalDatums(planDatum, herhaal).length} dagen`
+                : `${successData.calories} kcal · ${MOMENT_LABELS[successData.meal_type] || 'Gepland'} op ${new Date(`${planDatum}T12:00:00`).toLocaleDateString('nl-NL', { weekday: 'long' })}`)
               : `+${successData.calories} kcal → ${MOMENT_LABELS[successData.meal_type] || 'Gelogd'}`}
           </div>
         </div>
@@ -409,9 +416,7 @@ export default function FoodLogModal({
           )}
           {/* Planstand: zeg duidelijk dat dit nog niet als gegeten telt. */}
           {planDatum && (
-            <div style={{ margin: isMobile ? '0 1rem 0.4rem' : '0 1.25rem 0.5rem', fontSize: '0.8rem', fontWeight: 800, color: '#f59e0b' }}>
-              Plannen voor {new Date(`${planDatum}T12:00:00`).toLocaleDateString('nl-NL', { weekday: 'long', day: 'numeric', month: 'long' })} · telt pas mee als je hem eet
-            </div>
+            <PlanHerhaal planDatum={planDatum} waarde={herhaal} onChange={setHerhaal} isMobile={isMobile} />
           )}
           {/* Ingebed in het wisselscherm: geen eigen titel en geen Zoek/Scan/Snel; de kop daar zegt al genoeg. */}
           {!ingebed && <FoodLogHeader
