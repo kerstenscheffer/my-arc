@@ -224,6 +224,11 @@ export default function KanbanCard({
     return verbergNaam ? maskeerNaam(naam) : naam
   })()
   const [contactedToday, setContactedToday] = useState(false)
+  // Vandaag opgevolgd? Dan wordt de kaart donkerder, net als op Command
+  // (4 dec 2026): zo zie je in één oogopslag wie je vandaag al gehad hebt.
+  const [opgevolgdOp, setOpgevolgdOp] = useState(lead.last_followup_sent_at || null)
+  useEffect(() => { setOpgevolgdOp(lead.last_followup_sent_at || null) }, [lead.last_followup_sent_at])
+  const vandaagOpgevolgd = !!opgevolgdOp && new Date(opgevolgdOp).toDateString() === new Date().toDateString()
   const [updatingContacted, setUpdatingContacted] = useState(false)
   // DM-Run status (alleen relevant in de "Nieuwe volgers"-kolom). Bron van
   // waarheid = lead.last_contacted_at; lokaal voor optimistische feedback.
@@ -439,6 +444,7 @@ export default function KanbanCard({
     const newFollowup = followupCount + 1
     setFollowupCount(newFollowup)
     const nowISO = new Date().toISOString()
+    setOpgevolgdOp(nowISO)
     try {
       await onEdit({
         status: 'contacted',
@@ -493,6 +499,7 @@ export default function KanbanCard({
     const newFollowup = followupCount + 1
     setFollowupCount(newFollowup)
     const nowISO = new Date().toISOString()
+    setOpgevolgdOp(nowISO)
     try {
       await onEdit({
         status: 'contacted',
@@ -545,8 +552,9 @@ export default function KanbanCard({
     setFollowupCount(newCount)
     try {
       const patch = { followup_count: newCount }
-      if (delta > 0) patch.last_followup_sent_at = new Date().toISOString()
-      await onEdit(patch)
+      const vorigeStempel = opgevolgdOp
+      if (delta > 0) { patch.last_followup_sent_at = new Date().toISOString(); setOpgevolgdOp(patch.last_followup_sent_at) }
+      try { await onEdit(patch) } catch (err) { setOpgevolgdOp(vorigeStempel); throw err }
     } catch (error) {
       setFollowupCount(followupCount)
       console.error('Update followup count failed:', error)
@@ -619,7 +627,7 @@ export default function KanbanCard({
           borderLeft: `3px solid ${isCallReady ? '#D4AF37' : sectionColor}`,
           borderRadius: 14,
           overflow: 'hidden',
-          opacity: contactedToday ? 0.6 : (isNieuweVolgers && dmDone ? 0.5 : 1),
+          opacity: vandaagOpgevolgd ? 0.4 : contactedToday ? 0.6 : (isNieuweVolgers && dmDone ? 0.5 : 1),
           cursor: 'pointer',
           transition: 'all 0.2s ease',
           transform: 'translateZ(0)'
