@@ -21,6 +21,18 @@ const instaHandle = (lead) => {
   return /^[a-z0-9._]{1,30}$/.test(h) ? h : ''
 }
 
+// Groet die bij de Insta-knop op het klembord komt. De naam is het eerste
+// woord, en bij een gebruikersnaam alleen de letters vooraan
+// ("viktor10283" → "Viktor", "kriss.mohabir" → "Kriss").
+const instaGroet = (lead) => {
+  const eerste = String(lead?.first_name || '').trim().split(/\s+/)[0] || ''
+  const letters = (eerste.match(/^\p{L}+/u) || [''])[0]
+  const naam = letters ? letters.charAt(0).toUpperCase() + letters.slice(1).toLowerCase() : ''
+  const uur = new Date().getHours()
+  const dagdeel = uur < 12 ? 'morgen' : uur < 18 ? 'middag' : 'avond'
+  return `Een hele goede ${dagdeel}${naam ? ` ${naam}` : ''}, alles goed?`
+}
+
 // Opent het profiel: eerst de app, lukt dat niet binnen 800ms dan de website.
 const openInstaProfiel = (handle) => {
   const web = `https://www.instagram.com/${handle}`
@@ -708,8 +720,14 @@ export default function KanbanCard({
           {instaHandle(lead) && (
             <button
               data-no-click
-              onClick={(e) => { e.stopPropagation(); openInstaProfiel(instaHandle(lead)) }}
-              title={`Open @${instaHandle(lead)} op Instagram`}
+              onClick={(e) => {
+                e.stopPropagation()
+                const groet = instaGroet(lead)
+                copyToClipboardSync(groet)
+                try { navigator.clipboard?.writeText(groet)?.catch(() => {}) } catch { /* klembord niet beschikbaar */ }
+                openInstaProfiel(instaHandle(lead))
+              }}
+              title={`Groet kopiëren + @${instaHandle(lead)} openen`}
               style={{
                 flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center',
                 width: isMobile ? 28 : 24, height: isMobile ? 28 : 24, padding: 0,

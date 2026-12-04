@@ -667,8 +667,15 @@ export default function KanbanBoard({
 
   const scrollToTop = () => window.scrollTo({ top: 0, behavior: 'smooth' })
 
-  // Overkoepelende sort + filter (geldt voor alle secties). Filters eerst, dan sort.
+  // Hot leads staan altijd bovenaan hun sectie (4 dec 2026, Kersten); binnen
+  // hot en binnen de rest blijft de gekozen sortering staan (sort is stabiel).
   const getSortedLeads = (section) => {
+    const isHot = (l) => l.lead_temperature === 'hot'
+    return sorteerSectie(section).sort((a, b) => Number(isHot(b)) - Number(isHot(a)))
+  }
+
+  // Overkoepelende sort + filter (geldt voor alle secties). Filters eerst, dan sort.
+  const sorteerSectie = (section) => {
     const f = boardFilter
     // De lead die je net via zoeken opende blijft staan, ook als het filter hem zou verbergen.
     const leads = (section.leads || []).filter(lead => lead.id === gezochtLeadId || sectionPassesFilter(lead, f, section))
