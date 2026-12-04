@@ -540,6 +540,14 @@ export default function AIMealDashboard({ client, onNavigate, db, alleenKijken =
     setWisselKeuze({ meal: originalMeal, nieuw, inline })
   }
 
+  const kiesHerhaalVoorWeek = async (meal) => {
+    if (!meal?.meal_id) return
+    const maaltijd = await service.getMealById(meal.meal_id)
+    if (!maaltijd) return
+    setWisselFout(null)
+    setWisselKeuze({ meal, nieuw: maaltijd, inline: true, herhaal: true })
+  }
+
   // Prullenbakje op een planmaaltijd: zelfde dagkiezer, dan weghalen.
   const [verwijderMeal, setVerwijderMeal] = useState(null)
 
@@ -997,9 +1005,10 @@ export default function AIMealDashboard({ client, onNavigate, db, alleenKijken =
           onClose={() => { if (wisselBezig) return; setModals(prev => ({ ...prev, alternatives: null })); setWisselKeuze(null) }}
           currentMeal={modals.alternatives}
           onSelectMeal={(newMealId, aangepast) => kiesWissel(modals.alternatives, newMealId, { inline: true, aangepast })}
+          onHerhaalMaaltijd={modals.alternatives && !modals.alternatives._leeg ? () => kiesHerhaalVoorWeek(modals.alternatives) : undefined}
           waarInhoud={wisselKeuze?.inline ? (
             <WisselStappen
-              knopTekst={wisselKeuze.meal._leeg ? 'Toevoegen' : 'Wisselen'}
+              knopTekst={wisselKeuze.herhaal ? 'Herhalen' : wisselKeuze.meal._leeg ? 'Toevoegen' : 'Wisselen'}
               datum={indexToDate(dayKeyToIndex(selectedDay), weekOffset)}
               dagKey={DAYS_OF_WEEK[dayKeyToIndex(selectedDay)]?.key}
               slot={wisselKeuze.meal.slot}

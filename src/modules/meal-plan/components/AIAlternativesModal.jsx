@@ -14,7 +14,7 @@ import GramInvoer from './GramInvoer'
 // Hetzelfde blad als de historie in het workout-log-scherm; één vorm voor
 // "extra scherm dat vanaf onderen openschuift" in de hele app.
 import BladModal from '../../workout/components/todays-workout/components/BladModal'
-import { X, Search, Check, ArrowUp, ArrowDown, Minus, Heart, Plus, Info, SlidersHorizontal, ArrowRight, Utensils, ChevronDown, RefreshCw, Pencil, Sandwich, Soup, Salad, Flame, CookingPot, Cookie, Drumstick, Wheat } from 'lucide-react'
+import { X, Search, Check, ArrowUp, ArrowDown, Minus, Heart, Plus, Info, SlidersHorizontal, ArrowRight, Utensils, ChevronDown, RefreshCw, Pencil, Sandwich, Soup, Salad, Flame, CookingPot, Cookie, Drumstick, Wheat, Repeat2 } from 'lucide-react'
 import { createPortal } from '../../../client/paginaPortal'
 
 // Gedeelde cache voor wat voor iedereen gelijk is: alle maaltijden (~1,5 MB)
@@ -162,6 +162,8 @@ export default function AIAlternativesModal({
   // Na 'Wissel': de keuze waar het geldt (dagkiezer), in dit venster in
   // plaats van de lijst. Komt van de ouder, die ook het opslaan doet.
   waarInhoud = null,
+  // Herhaal dezelfde maaltijd voor de hele week (zet voor alle dagen).
+  onHerhaalMaaltijd = null,
 }) {
   const isMobile = window.innerWidth <= 768
   const zoekLog = useZoekLog({ db: zonderLog ? null : db, client, modus: 'products', context: 'wissel' })
@@ -1292,6 +1294,20 @@ export default function AIAlternativesModal({
             </div>
           )}
           </>)}
+
+          {/* Herhaal deze maaltijd voor de hele week — alleen voor bestaande planmaaltijden */}
+          {!waarInhoud && !bewerk && !currentMeal?._leeg && !embedded && onHerhaalMaaltijd && currentMeal?.meal_id && (
+            <button type="button" onClick={onHerhaalMaaltijd} style={{
+              width: '100%', minHeight: 44, borderRadius: 12, border: '1px solid rgba(255,255,255,0.15)',
+              background: 'rgba(255,255,255,0.06)', color: '#fff', fontFamily: 'inherit',
+              fontSize: '0.88rem', fontWeight: 800, cursor: 'pointer', display: 'flex',
+              alignItems: 'center', justifyContent: 'center', gap: 8, marginBottom: 10,
+              touchAction: 'manipulation', WebkitTapHighlightColor: 'transparent',
+            }}>
+              <Repeat2 size={16} strokeWidth={2.6} />
+              Zet voor alle dagen
+            </button>
+          )}
 
           {!waarInhoud && !bewerk && (<>
           {/* Search */}
