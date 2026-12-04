@@ -11,7 +11,7 @@ import {
   MessageCircle, Plus, Minus,
   ArrowLeftCircle, Clock, CheckCircle, Circle, Flame,
   Info, FileText, Send, Gift, FolderInput, ChevronDown, Trash2, Target,
-  Mars, Venus, VenusAndMars,
+  Mars, Venus, VenusAndMars, AtSign,
 } from 'lucide-react'
 
 // De drie standen van de geslacht-knop, in de volgorde waarin je er met
@@ -104,6 +104,20 @@ function moveVolgorde(lijst) {
   return lijst.map((s, i) => ({ s, i, r: rang(s) })).sort((a, b) => a.r - b.r || a.i - b.i).map(x => x.s)
 }
 
+// Naam onleesbaar voor een screenshot: eerste letter en bolletjes.
+function maskeerNaam(deel) {
+  if (!deel) return ''
+  const rest = Math.min(Math.max(deel.length - 1, 2), 8)
+  return deel.charAt(0).toUpperCase() + '•'.repeat(rest)
+}
+
+// Dag waarop de lead de weekmenu- of split-tool invulde, bv. "wo 3 dec".
+function toolDagTekst(iso) {
+  const d = iso ? new Date(iso) : null
+  if (!d || Number.isNaN(d.getTime())) return ''
+  return d.toLocaleDateString('nl-NL', { weekday: 'short', day: 'numeric', month: 'short' }).replace(/\./g, '')
+}
+
 export default function KanbanCard({
   lead,
   sectionColor,
@@ -174,12 +188,24 @@ export default function KanbanCard({
     const achterRaw = (lead.last_name || '').trim()
     const achter = achterRaw.toLowerCase() === voor.toLowerCase() ? '' : achterRaw
     if (!verbergNaam) return `${voor} ${achter}`.trim()
-    const maskeer = (deel) => {
-      if (!deel) return ''
-      const rest = Math.min(Math.max(deel.length - 1, 2), 8)
-      return deel.charAt(0).toUpperCase() + '•'.repeat(rest)
+    return `${maskeerNaam(voor)} ${maskeerNaam(achter)}`.trim() || '•••••'
+  })()
+  // Koppeling tool ↔ Instagram (tool-koppeling.sql). Op de Instagram-kaart:
+  // de dag waarop hij de tool invulde. Op de tool-kaart: zijn Instagram-naam.
+  // Die naam komt mee uit het bord; na een live-update of een zoektreffer
+  // ontbreekt hij en zoeken we hem op in de geladen kaarten.
+  const toolDag = toolDagTekst(lead.tool_ingevuld_at)
+  const gekoppeldeNaam = (() => {
+    if (!lead.gekoppelde_lead_id) return ''
+    let naam = lead.gekoppelde_lead_naam || ''
+    if (!naam) {
+      for (const s of sections) {
+        const gevonden = (s.leads || []).find(l => l.id === lead.gekoppelde_lead_id)
+        if (gevonden) { naam = gevonden.first_name || ''; break }
+      }
     }
-    return `${maskeer(voor)} ${maskeer(achter)}`.trim() || '•••••'
+    naam = String(naam).trim()
+    return verbergNaam ? maskeerNaam(naam) : naam
   })()
   const [contactedToday, setContactedToday] = useState(false)
   const [updatingContacted, setUpdatingContacted] = useState(false)
@@ -860,6 +886,48 @@ export default function KanbanCard({
             </button>
           )}
         </div>
+
+        {/* Instagram-kaart: deze man vulde de weekmenu- of split-tool in. */}
+        {toolDag && (
+          <div style={{
+            display: 'flex', alignItems: 'center', gap: 6,
+            padding: isMobile ? '0.4rem 0.625rem' : '0.3rem 0.75rem',
+            borderBottom: '1px solid rgba(255,255,255,0.06)',
+            background: 'rgba(16,185,129,0.12)',
+          }}>
+            <CheckCircle size={isMobile ? 15 : 13} color="#10b981" strokeWidth={2.6} style={{ flexShrink: 0 }} />
+            <span style={{
+              fontSize: isMobile ? '0.9rem' : '0.74rem', fontWeight: 900, color: '#fff',
+              letterSpacing: '-0.01em', whiteSpace: 'nowrap',
+            }}>
+              Tool ingevuld
+            </span>
+            <span style={{
+              marginLeft: 'auto', flexShrink: 0,
+              fontSize: isMobile ? '0.9rem' : '0.74rem', fontWeight: 900, color: '#10b981',
+              letterSpacing: '-0.01em', whiteSpace: 'nowrap',
+            }}>
+              {toolDag}
+            </span>
+          </div>
+        )}
+
+        {/* Tool-kaart: de Instagram-naam van dezelfde man. */}
+        {gekoppeldeNaam && (
+          <div style={{
+            display: 'flex', alignItems: 'center', gap: 6,
+            padding: isMobile ? '0.4rem 0.625rem' : '0.3rem 0.75rem',
+            borderBottom: '1px solid rgba(255,255,255,0.06)',
+          }}>
+            <AtSign size={isMobile ? 15 : 13} color="#10b981" strokeWidth={2.6} style={{ flexShrink: 0 }} />
+            <span style={{
+              minWidth: 0, fontSize: isMobile ? '0.9rem' : '0.74rem', fontWeight: 900, color: '#fff',
+              letterSpacing: '-0.01em', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
+            }}>
+              {gekoppeldeNaam}
+            </span>
+          </div>
+        )}
 
         {/* ═══ ROW 2: META — source + return section + contacted label ═══ */}
         <div style={{

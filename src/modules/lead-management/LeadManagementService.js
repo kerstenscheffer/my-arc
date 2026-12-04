@@ -48,6 +48,7 @@ const BORD_KOLOMMEN = `
   previous_section_color, previous_section_id, previous_section_title,
   qual_goal_checked, qual_pain_checked, qual_urgency_checked, qual_open_checked, gender,
   manychat_antwoord, manychat_antwoord_at,
+  tool_ingevuld_at, tool_lead_id, gekoppelde_lead_id,
   source_lead_magnet:lead_magnets!call_leads_source_lead_magnet_id_fkey(id, name),
   outreach_campaign:outreach_campaigns!call_leads_outreach_campaign_id_fkey(id, name, variant_tag)
 `
@@ -1466,6 +1467,11 @@ async convertWarmUpToLead(warmUpLeadId, sectionId = null, coachId) {
         // Alleen gesprek-secties doorschuiven; alle andere kolommen met rust laten.
         if (!allowedSourceIds.has(lead.current_section_id)) return false
         if (lead.contacted_today_date?.split('T')[0] === today) return false
+        // Vulde de weekmenu- of split-tool in (tool-koppeling.sql): die man moet
+        // een call-voorstel krijgen en blijft in Gesprek insta staan tot je hem
+        // zelf verplaatst. Zonder deze regel schuift hij na een dag stilte door
+        // naar een stil-kolom en zie je hem niet meer bovenaan.
+        if (lead.tool_ingevuld_at) return false
         return true
       })
 
@@ -1593,7 +1599,7 @@ async convertWarmUpToLead(warmUpLeadId, sectionId = null, coachId) {
       const [leads, sectionItems, movements, notes] = await Promise.all([
         this._fetchAllRows(() => this.db.supabase
           .from('call_leads')
-          .select('id, first_name, last_name, created_at, last_touched, contacted_today_date, followup_count, lead_temperature')
+          .select('id, first_name, last_name, created_at, last_touched, contacted_today_date, followup_count, lead_temperature, tool_ingevuld_at')
           .is('deleted_at', null)),
         this._fetchAllRows(() => this.db.supabase
           .from('lead_section_items')

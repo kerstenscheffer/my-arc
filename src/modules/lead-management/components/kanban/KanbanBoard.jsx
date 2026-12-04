@@ -701,7 +701,15 @@ export default function KanbanBoard({
     }
     // default
     const today = new Date().toISOString().split('T')[0]
+    // In Gesprek insta staat bovenaan wie de weekmenu- of split-tool invulde
+    // (nieuwste eerst): dat zijn de mannen voor een call-voorstel.
+    const toolEerst = /gesprek.*insta|insta.*gesprek/i.test(section.title || '')
     return [...leads].sort((a, b) => {
+      if (toolEerst) {
+        const ta = t(a.tool_ingevuld_at)
+        const tb = t(b.tool_ingevuld_at)
+        if (ta !== tb) return tb - ta
+      }
       const aToday = a.contacted_today_date?.split('T')[0] === today
       const bToday = b.contacted_today_date?.split('T')[0] === today
       if (aToday && !bToday) return 1
