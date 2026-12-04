@@ -2,37 +2,76 @@
 // SOP van het lead-bord (4 dec 2026). Eén lijst regels voor het hele team,
 // opgeslagen in de tabel lead_sop (zie lead-sop.sql). Aanpassen kan in de app:
 // elke regel een eigen vak, Enter of "+ Regel toevoegen" voor een nieuwe.
-// Afvinken geldt per dag en blijft op dit apparaat (localStorage).
+// Afvinken geldt per dag en staat in lead_sop_dag (per coach), zodat je met de
+// pijltjes kunt terugkijken. Achter een stap het cijfer van die dag
+// (get_sop_dagstats, zie lead-sop-dag.sql en sopDag.js).
 // Vervangt de vaste SOP_STEPS uit DailyStatsBar.
 // Desktop: als kolom rechts naast de kanban-kolommen, in dezelfde stijl
 // (`kolom`). Telefoon: als venster.
 
 import { useEffect, useRef, useState } from 'react'
-import { Check, Pencil, Plus, Trash2, Loader2, X, ListChecks } from 'lucide-react'
+import { Check, Pencil, Plus, Trash2, Loader2, X, ListChecks, ChevronLeft, ChevronRight } from 'lucide-react'
 import { Venster, VensterKop, VensterVoet, Knop } from '../../../components/arc-ui'
+import zichtbaarPollen from '../../../utils/zichtbaarPollen'
+import { dagSleutel, verschuif, dagNaam, stapCijfer } from './sopDag'
 
 const SLEUTEL = 'leads'
 const GROEN = '#10b981'
-const vandaag = () => new Date().toLocaleDateString('sv-SE')
-const afSleutel = () => `leadSopAf:${vandaag()}`
-
-function leesAf() {
-  try { return new Set(JSON.parse(localStorage.getItem(afSleutel()) || '[]')) } catch { return new Set() }
-}
+// Oude opslag (vóór 4 dec 2026 alleen in deze browser): eenmalig meenemen.
+const leesLokaal = (dag) => { try { return JSON.parse(localStorage.getItem(`leadSopAf:${dag}`) || '[]') } catch { return [] } }
 
 export default function LeadSOP({ supabase, isMobile, onClose, kolom = false }) {
   const [regels, setRegels] = useState(null)
   const [fout, setFout] = useState('')
   const [bewerk, setBewerk] = useState(null)   // array met concept-regels, of null
   const [bezig, setBezig] = useState(false)
-  const [af, setAf] = useState(leesAf)
-  // Afvinken geldt per dag: blijft het bord over middernacht open, dan begint
-  // de lijst vanzelf opnieuw.
-  const [dag, setDag] = useState(vandaag)
+  // De getoonde dag. Blijft het bord over middernacht op 'vandaag' staan, dan
+  // schuift hij mee naar de nieuwe dag.
+  const [dag, setDag] = useState(dagSleutel)
+  const [opVandaag, setOpVandaag] = useState(dagSleutel)
   useEffect(() => {
-    const t = setInterval(() => { if (vandaag() !== dag) { setDag(vandaag()); setAf(leesAf()) } }, 60000)
+    const t = setInterval(() => {
+      const nu = dagSleutel()
+      if (nu !== opVandaag) { setDag(d => (d === opVandaag ? nu : d)); setOpVandaag(nu) }
+    }, 60000)
     return () => clearInterval(t)
-  }, [dag])
+  }, [opVandaag])
+  const isVandaag = dag === opVandaag
+
+  // Afgevinkt op de getoonde dag (uit lead_sop_dag).
+  const [af, setAf] = useState(new Set())
+  const [afGeladen, setAfGeladen] = useState(false)
+  useEffect(() => {
+    let weg = false
+    setAfGeladen(false)
+    supabase.from('lead_sop_dag').select('af').eq('datum', dag).maybeSingle()
+      .then(({ data, error }) => {
+        if (weg) return
+        let lijst = Array.isArray(data?.af) ? data.af.map(String) : []
+        if (!error && !data) {
+          const lokaal = leesLokaal(dag)
+          if (lokaal.length) {
+            lijst = lokaal
+            supabase.from('lead_sop_dag').upsert({ datum: dag, af: lokaal }, { onConflict: 'coach_id,datum' }).then(() => null, () => null)
+          }
+        }
+        setAf(new Set(lijst)); setAfGeladen(true)
+      }, () => { if (!weg) { setAf(new Set()); setAfGeladen(true) } })
+    return () => { weg = true }
+  }, [supabase, dag])
+
+  // Cijfers van die dag achter de stappen; vandaag elke 2 minuten bij.
+  const [stats, setStats] = useState(null)
+  useEffect(() => {
+    let weg = false
+    setStats(null)
+    const haal = () => supabase.rpc('get_sop_dagstats', { p_dag: dag })
+      .then(({ data, error }) => { if (!weg && !error && data) setStats(data) }, () => null)
+    haal()
+    if (!isVandaag) return () => { weg = true }
+    const stop = zichtbaarPollen(haal, 120000)
+    return () => { weg = true; stop() }
+  }, [supabase, dag, isVandaag])
   const velden = useRef([])
   const focusOp = useRef(null)
 
@@ -55,12 +94,13 @@ export default function LeadSOP({ supabase, isMobile, onClose, kolom = false }) 
   })
 
   const wisselAf = (tekst) => {
-    setAf(oud => {
-      const nieuw = new Set(oud)
-      if (nieuw.has(tekst)) nieuw.delete(tekst); else nieuw.add(tekst)
-      try { localStorage.setItem(afSleutel(), JSON.stringify([...nieuw])) } catch { /* privémodus */ }
-      return nieuw
-    })
+    if (!afGeladen) return
+    const nieuw = new Set(af)
+    if (nieuw.has(tekst)) nieuw.delete(tekst); else nieuw.add(tekst)
+    setAf(nieuw)
+    supabase.from('lead_sop_dag')
+      .upsert({ datum: dag, af: [...nieuw], bijgewerkt_op: new Date().toISOString() }, { onConflict: 'coach_id,datum' })
+      .then(({ error }) => { if (error) { setAf(af); setFout('Afvinken opslaan lukte niet.') } }, () => { setAf(af); setFout('Afvinken opslaan lukte niet.') })
   }
 
   const startBewerk = () => { setFout(''); setBewerk(regels?.length ? [...regels] : ['']); focusOp.current = regels?.length ? null : 0 }
@@ -111,8 +151,20 @@ export default function LeadSOP({ supabase, isMobile, onClose, kolom = false }) 
           {!bewerk && <button type="button" onClick={onClose} title="SOP inklappen" aria-label="SOP inklappen" style={kopKnop}><X size={12} /></button>}
         </div>
 
-        {/* Voortgang van vandaag: de lijn onder de kop vult zich groen. */}
-        <div role="progressbar" aria-label="SOP vandaag" aria-valuemin={0} aria-valuemax={regels?.length || 0} aria-valuenow={klaar}
+        {/* Dag kiezen: terugkijken of je de SOP die dag hebt afgerond. */}
+        {!bewerk && (
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 4, padding: '0 0.5rem 0.4rem', flexShrink: 0 }}>
+            <button type="button" onClick={() => setDag(verschuif(dag, -1))} aria-label="Vorige dag" title="Vorige dag" style={{ ...kopKnop, width: 30, height: 30, background: 'transparent', border: 'none', color: '#fff' }}><ChevronLeft size={18} strokeWidth={2.8} /></button>
+            <button type="button" onClick={() => setDag(opVandaag)} disabled={isVandaag} title={isVandaag ? undefined : 'Terug naar vandaag'} style={{
+              minWidth: 110, padding: '0.2rem 0.5rem', background: 'transparent', border: 'none', color: '#fff', fontSize: '0.95rem', fontWeight: 900,
+              fontFamily: 'inherit', cursor: isVandaag ? 'default' : 'pointer', touchAction: 'manipulation',
+            }}>{dagNaam(dag)}</button>
+            <button type="button" onClick={() => !isVandaag && setDag(verschuif(dag, 1))} disabled={isVandaag} aria-label="Volgende dag" title="Volgende dag" style={{ ...kopKnop, width: 30, height: 30, background: 'transparent', border: 'none', color: isVandaag ? 'rgba(255,255,255,0.2)' : '#fff', cursor: isVandaag ? 'default' : 'pointer' }}><ChevronRight size={18} strokeWidth={2.8} /></button>
+          </div>
+        )}
+
+        {/* Voortgang van die dag: de lijn onder de kop vult zich groen. */}
+        <div role="progressbar" aria-label={`SOP ${dagNaam(dag).toLowerCase()}`} aria-valuemin={0} aria-valuemax={regels?.length || 0} aria-valuenow={klaar}
           style={{ height: 3, flexShrink: 0, background: 'rgba(255,255,255,0.14)' }}>
           <div style={{ height: '100%', width: `${regels?.length && !bewerk ? (klaar / regels.length) * 100 : 0}%`, background: KLEUR, transition: 'width 0.35s ease', boxShadow: klaar && regels && klaar === regels.length ? `0 0 8px ${KLEUR}` : 'none' }} />
         </div>
@@ -136,6 +188,15 @@ export default function LeadSOP({ supabase, isMobile, onClose, kolom = false }) 
                   color: '#fff', fontSize: '0.7rem', fontWeight: 900,
                 }}>{i + 1}</span>
                 <span style={{ flex: 1, minWidth: 0, fontSize: '0.82rem', fontWeight: 800, lineHeight: 1.4, color: '#fff', opacity: aan ? 0.4 : 1, textDecoration: aan ? 'line-through' : 'none' }}>{r}</span>
+                {(() => {
+                  const c = stapCijfer(r, stats)
+                  if (!c) return null
+                  return (
+                    <span title={c.titel} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, flexShrink: 0, color: c.goed ? '#fff' : 'rgba(255,255,255,0.45)', fontSize: '0.9rem', fontWeight: 900, fontVariantNumeric: 'tabular-nums' }}>
+                      <c.Icon size={14} strokeWidth={2.6} color={c.goed ? KLEUR : 'rgba(255,255,255,0.45)'} />{c.tekst}
+                    </span>
+                  )
+                })()}
                 {/* Afvinken: check in een cirkel rechts, groen als het gedaan is. */}
                 <span aria-hidden="true" style={{
                   width: 26, height: 26, flexShrink: 0, borderRadius: '50%', display: 'inline-flex', alignItems: 'center', justifyContent: 'center',

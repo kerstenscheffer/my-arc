@@ -107,7 +107,7 @@ export function useGinoTimer() {
   const start = useCallback((taak, minuten) => {
     ontgrendelGeluid()
     const ms = Math.round(minuten * 60000)
-    zet({ taak, totaal: ms, eind: Date.now() + ms, rest: null })
+    zet({ taak, totaal: ms, eind: Date.now() + ms, rest: null, gestart: Date.now() })
   }, [zet])
   const pauze = useCallback(() => { if (stand?.eind) zet({ ...stand, eind: null, rest: restVan(stand) }) }, [stand, zet])
   const hervat = useCallback(() => {

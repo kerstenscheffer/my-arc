@@ -54,7 +54,7 @@ import { StandChip, StandLegenda } from './contentStatus'
 // Met extensie: GinoTimer.jsx en ginoTimer.js botsen anders op macOS (hoofdletterongevoelig).
 import { TimerKiezer } from './GinoTimer.jsx'
 import { useGinoTimer } from './ginoTimer.js'
-import { logTimerTijd } from './timerActies'
+import { rondAf } from './timerActies'
 import PrioriteitenMatrix from './PrioriteitenMatrix'
 
 const contentService = new ContentPlanningService(supabase)
@@ -976,7 +976,7 @@ export default function BusinessOS({ isMobile, beperkt = false, zwevend = false 
   // Starten via de gedeelde acties (timerActies.js); de grote timer zelf
   // (TimerOverlay, App.jsx) staat op elke pagina en regelt stoppen en afvinken.
   const startTimer = (taak, minuten) => {
-    if (timer.stand) logTimerTijd(timer.stand)
+    if (timer.stand) rondAf(timer.stand)
     setBlad(null)
     timer.start(taak, minuten)
   }

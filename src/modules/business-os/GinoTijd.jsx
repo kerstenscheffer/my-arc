@@ -75,6 +75,11 @@ const nlMiddernacht = (dag) => {
 }
 const volgendeDag = (dag) => new Date(new Date(`${dag}T12:00:00Z`).getTime() + 86400000).toISOString().slice(0, 10)
 const IS_CALL = new Set(['salescall', 'klantcall', 'opstartcall'])
+// Timersessies (4 dec 2026): wat je met de Gino-timer deed, naast de gemeten tijd.
+const laadSessies = (start, eind) => supabase.from('business_os_timer_sessies')
+  .select('id, taak_titel, start_at, eind_at, gepland_min, gewerkt_min, afgevinkt')
+  .lt('start_at', eind).gt('eind_at', start).order('start_at').limit(500)
+  .then(r => r, e => ({ error: e }))
 const STIJL = `
   @keyframes gt-draai { to { transform: rotate(360deg) } }
   @keyframes gt-groei { from { transform: scaleY(0) } to { transform: scaleY(1) } }
@@ -229,6 +234,28 @@ function Tijdlijn({ dag, urenData, agenda, totaal, focusSoort }) {
   )
 }
 
+// Timer-sessies van één dag: tijd, taak, gewerkt van gepland, afgevinkt.
+function TimerLijst({ sessies }) {
+  if (!sessies?.length) return null
+  const gewerkt = sessies.reduce((a, x) => a + (x.gewerkt_min || 0), 0)
+  const af = sessies.filter(x => x.afgevinkt).length
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 6, minWidth: 0 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 12, marginBottom: 2 }}>
+        <span style={{ fontSize: 14, fontWeight: 900, color: '#fff' }}>Met de timer</span>
+        <span style={{ fontSize: 13, fontWeight: 800, color: '#fff', fontVariantNumeric: 'tabular-nums' }}>{uren(gewerkt)} · {af}/{sessies.length} af</span>
+      </div>
+      {sessies.map(x => (
+        <div key={x.id} style={{ display: 'flex', alignItems: 'baseline', gap: 8, minWidth: 0 }}>
+          <span style={{ fontSize: 12.5, fontWeight: 800, color: '#fff', whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>{nlTijd(x.start_at)}–{nlTijd(x.eind_at)}</span>
+          <span style={{ flex: 1, minWidth: 0, fontSize: 12.5, fontWeight: 700, color: 'rgba(255,255,255,0.85)', overflowWrap: 'anywhere' }}>{x.afgevinkt ? '✓ ' : ''}{x.taak_titel}</span>
+          <span style={{ fontSize: 12, fontWeight: 800, color: 'rgba(255,255,255,0.6)', whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>{uren(x.gewerkt_min || 0)}{x.gepland_min ? ` / ${uren(x.gepland_min)}` : ''}</span>
+        </div>
+      ))}
+    </div>
+  )
+}
+
 // Eén dag op het hele scherm. Remount per dag (key), dus geen oude cijfers.
 function TijdDag({ dag, focusSoort, isMobile, onTerug }) {
   const [stand, setStand] = useState(null)
@@ -242,9 +269,10 @@ function TijdDag({ dag, focusSoort, isMobile, onTerug }) {
       supabase.from('agenda_events').select('id, titel, start_at, end_at, hele_dag, soort')
         .lt('start_at', eind).or(`end_at.gt.${start},and(end_at.is.null,start_at.gte.${start})`)
         .order('start_at').limit(100).then(r => r, e => ({ error: e })),
-    ]).then(([tijd, agenda]) => {
+      laadSessies(start, eind),
+    ]).then(([tijd, agenda, sessies]) => {
       if (weg) return
-      setStand({ tijd: tijd.data || null, tijdFout: !!tijd.error, agenda: agenda.data || [], agendaFout: !!agenda.error })
+      setStand({ tijd: tijd.data || null, tijdFout: !!tijd.error, agenda: agenda.data || [], agendaFout: !!agenda.error, sessies: sessies.data || [] })
     })
     return () => { weg = true }
   }, [dag])
@@ -273,6 +301,7 @@ function TijdDag({ dag, focusSoort, isMobile, onTerug }) {
       ) : som.totaal > 0 ? (
         <>
           <TijdStats som={som} focusSoort={focusSoort} isMobile={isMobile} />
+          <TimerLijst sessies={stand.sessies} />
           <Tijdlijn dag={dag} urenData={stand.tijd.uren || []} agenda={stand.agenda} totaal={som.totaal} focusSoort={focusSoort} />
           {stand.agendaFout && <div style={rustig}>De agenda kon niet laden.</div>}
           {!stand.agendaFout && stand.agenda.length === 0 && <div style={rustig}>Geen afspraken in de agenda.</div>}
@@ -280,6 +309,7 @@ function TijdDag({ dag, focusSoort, isMobile, onTerug }) {
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 16, minWidth: 0 }}>
           <div style={rustig}>{stand.tijdFout ? 'De gemeten tijd van deze dag kon niet laden.' : 'Geen gemeten tijd op deze dag.'}</div>
+          <TimerLijst sessies={stand.sessies} />
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8, minWidth: 0 }}>
             <span style={{ fontSize: 14, fontWeight: 900, color: '#fff' }}>Agenda</span>
             {stand.agenda.map(e => <Afspraak key={e.id} e={e} />)}
@@ -356,10 +386,12 @@ function WeekAgenda({ dagen, focusSoort, focusDag, isMobile, onKiesDag }) {
       supabase.from('agenda_events').select('id, titel, start_at, end_at, hele_dag, soort, contact_naam')
         .lt('start_at', eind).or(`end_at.gt.${start},and(end_at.is.null,start_at.gte.${start})`)
         .order('start_at').limit(300).then(r => r, e => ({ error: e })),
+      laadSessies(start, eind),
     ]).then((res) => {
       if (weg) return
+      const sessies = res.pop()
       const agenda = res.pop()
-      setStand({ dagen: res.map(r => r.data?.uren || []), agenda: agenda.data || [], fout: res.some(r => r.error) || !!agenda.error })
+      setStand({ dagen: res.map(r => r.data?.uren || []), agenda: agenda.data || [], sessies: sessies.data || [], fout: res.some(r => r.error) || !!agenda.error })
     })
     return () => { weg = true }
   }, [keys])
@@ -398,7 +430,15 @@ function WeekAgenda({ dagen, focusSoort, focusDag, isMobile, onKiesDag }) {
         banen[baan] = st.b
         st.baan = baan
       }
-      return { k, geld, rest, heleDag, banden, streepjes, blokken: maakBlokken(perUur) }
+      const timers = []
+      for (const ts of stand.sessies || []) {
+        const s = new Date(ts.start_at).getTime(), t = new Date(ts.eind_at).getTime()
+        if (t <= d0 || s >= d1) continue
+        const a = Math.max(AG_VAN * 60, (Math.max(s, d0) - d0) / 60000)
+        const b = Math.min(AG_TOT * 60, (Math.min(t, d1) - d0) / 60000)
+        if (b > a) timers.push({ ts, a, b })
+      }
+      return { k, geld, rest, heleDag, banden, streepjes, timers, blokken: maakBlokken(perUur) }
     })
     return { kolommen, week }
   }, [stand, keys])
@@ -408,6 +448,7 @@ function WeekAgenda({ dagen, focusSoort, focusDag, isMobile, onKiesDag }) {
   const raster = { display: 'grid', gridTemplateColumns: `44px repeat(${keys.length}, minmax(${minKol}px, 1fr))`, columnGap: 6, minWidth: 44 + keys.length * (minKol + 6) }
   const links = { position: 'sticky', left: 0, zIndex: 5, background: '#000' }
   const y = (min) => ((min - AG_VAN * 60) / 60) * UUR_H
+  const timerWeek = (stand?.sessies || []).reduce((t, x) => ({ min: t.min + (x.gewerkt_min || 0), af: t.af + (x.afgevinkt ? 1 : 0), n: t.n + 1 }), { min: 0, af: 0, n: 0 })
   const legenda = LEGENDA.map(l => ({ ...l, min: l.soorten.reduce((a, s) => a + (week[s] || 0), 0) })).filter(l => l.min >= 1)
 
   if (!stand) return (
@@ -427,6 +468,13 @@ function WeekAgenda({ dagen, focusSoort, focusDag, isMobile, onKiesDag }) {
             <span style={{ fontSize: 12.5, fontWeight: l.geld ? 900 : 800, color: l.geld ? '#fff' : 'rgba(255,255,255,0.6)', fontVariantNumeric: 'tabular-nums' }}>{uurKort(l.min)}</span>
           </span>
         ))}
+        {timerWeek.n > 0 && (
+          <span title="Met de Gino-timer gewerkt" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexShrink: 0, paddingLeft: 10, borderLeft: '1px solid rgba(255,255,255,0.15)' }}>
+            <span style={{ width: 8, height: 8, borderRadius: 2, border: '1.5px solid #fff' }} />
+            <span style={{ fontSize: 12.5, fontWeight: 800, color: '#fff' }}>Timer</span>
+            <span style={{ fontSize: 12.5, fontWeight: 900, color: '#fff', fontVariantNumeric: 'tabular-nums' }}>{uurKort(timerWeek.min)} · {timerWeek.af}/{timerWeek.n} af</span>
+          </span>
+        )}
       </div>
 
       <div className="gk-scroll" style={{ flex: 1, minHeight: 0, overflow: 'auto' }}>
@@ -529,6 +577,23 @@ function WeekAgenda({ dagen, focusSoort, focusDag, isMobile, onKiesDag }) {
                         background: 'rgba(0,0,0,0.72)', fontSize: 10.5, fontWeight: 800, lineHeight: '14px', color: '#fff',
                         whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
                       }}>{naamVan(e)}</span>
+                    </div>
+                  )
+                })}
+
+                {/* Timersessies: wit omlijnd blok rechts in de kolom met de taak */}
+                {c.timers.map(({ ts, a, b }) => {
+                  const top = y(a), hoog = Math.max(y(b) - top, 8)
+                  return (
+                    <div key={ts.id} title={`${ts.taak_titel} · ${duurKort(ts.gewerkt_min || 0)}${ts.afgevinkt ? ' · afgevinkt' : ''}`} style={{
+                      position: 'absolute', top, height: hoog, right: 2, width: '46%', zIndex: 4, boxSizing: 'border-box',
+                      border: '1.5px solid #fff', borderRadius: 6, background: 'rgba(0,0,0,0.6)', overflow: 'hidden', pointerEvents: 'auto',
+                    }}>
+                      {hoog >= 14 && (
+                        <span style={{ display: 'block', padding: '1px 4px', fontSize: 10, fontWeight: 900, lineHeight: 1.2, color: '#fff', whiteSpace: hoog >= 28 ? 'normal' : 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                          {ts.afgevinkt ? '✓ ' : ''}{ts.taak_titel}
+                        </span>
+                      )}
                     </div>
                   )
                 })}

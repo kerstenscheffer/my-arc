@@ -5,7 +5,7 @@
 // de stats voor die periode laadt. Data uit dezelfde range-methodes als de
 // week-analytics modal (getRangeFunnelStats + getRangeReactionStats).
 import { useState, useEffect } from 'react'
-import { ChevronDown, BarChart3, TrendingUp, UserPlus, Send, MessageCircle, Phone, CalendarCheck, Trophy, Euro, XCircle, PhoneCall } from 'lucide-react'
+import { ChevronDown, ChevronLeft, ChevronRight, BarChart3, TrendingUp, UserPlus, Send, MessageCircle, Phone, CalendarCheck, Trophy, Euro, XCircle, PhoneCall } from 'lucide-react'
 import WeekStatsModal from './WeekStatsModal'
 import GrowthChart from './GrowthChart'
 import { kpiTargetFor, kpiColor, fmtTarget } from '../kpiConfig'
@@ -42,33 +42,58 @@ function subLabelFor(period, custom) {
   return now.toLocaleDateString('nl-NL', { month: 'long', year: 'numeric' })
 }
 
-function rangeFor(period, custom) {
+// stap = hoeveel periodes terug (0 = nu, -1 = gisteren / vorige week / vorige maand).
+function rangeFor(period, custom, stap = 0) {
   const now = new Date()
-  const start = new Date(now)
-  if (period === 'day') {
-    start.setHours(0, 0, 0, 0)
-  } else if (period === 'week') {
-    const day = start.getDay()
-    const diff = day === 0 ? -6 : 1 - day // maandag-start
-    start.setDate(start.getDate() + diff)
-    start.setHours(0, 0, 0, 0)
-  } else if (period === 'lastMonth') {
-    const s = new Date(now.getFullYear(), now.getMonth() - 1, 1, 0, 0, 0, 0)
-    const e = new Date(now.getFullYear(), now.getMonth(), 1, 0, 0, 0, 0) // begin deze maand = eind vorige
-    return { start: s.toISOString(), end: e.toISOString() }
-  } else if (period === 'custom') {
+  if (period === 'custom') {
     if (custom?.start && custom?.end) {
       const s = new Date(custom.start + 'T00:00:00')
       const e = new Date(custom.end + 'T23:59:59')
       return { start: s.toISOString(), end: e.toISOString() }
     }
-    start.setHours(0, 0, 0, 0) // nog geen datums → val terug op vandaag
-    return { start: start.toISOString(), end: now.toISOString() }
-  } else {
-    start.setDate(1)
-    start.setHours(0, 0, 0, 0)
+    const s = new Date(now); s.setHours(0, 0, 0, 0) // nog geen datums → val terug op vandaag
+    return { start: s.toISOString(), end: now.toISOString() }
   }
-  return { start: start.toISOString(), end: now.toISOString() }
+  const { start, eind } = periodeGrenzen(period, stap, now)
+  // Lopende periode: tot nu. Een periode in het verleden: tot het begin van de volgende.
+  return { start: start.toISOString(), end: (eind > now ? now : eind).toISOString() }
+}
+
+function periodeGrenzen(period, stap, now = new Date()) {
+  if (period === 'lastMonth') return periodeGrenzen('month', stap - 1, now)
+  if (period === 'day') {
+    const start = new Date(now.getFullYear(), now.getMonth(), now.getDate() + stap)
+    return { start, eind: new Date(start.getFullYear(), start.getMonth(), start.getDate() + 1) }
+  }
+  if (period === 'week') {
+    const d = now.getDay()
+    const start = new Date(now.getFullYear(), now.getMonth(), now.getDate() + (d === 0 ? -6 : 1 - d) + 7 * stap) // maandag-start
+    return { start, eind: new Date(start.getFullYear(), start.getMonth(), start.getDate() + 7) }
+  }
+  const start = new Date(now.getFullYear(), now.getMonth() + stap, 1)
+  return { start, eind: new Date(start.getFullYear(), start.getMonth() + 1, 1) }
+}
+
+// Naam van de getoonde periode: Vandaag, Gisteren, Eergisteren, wo 2 dec …
+function periodeNaam(period, stap = 0) {
+  if (period === 'custom') return 'Eigen datum'
+  if (period === 'lastMonth') return periodeNaam('month', stap - 1)
+  const { start, eind } = periodeGrenzen(period, stap)
+  if (period === 'day') {
+    if (stap === 0) return 'Vandaag'
+    if (stap === -1) return 'Gisteren'
+    if (stap === -2) return 'Eergisteren'
+    return start.toLocaleDateString('nl-NL', { weekday: 'short', day: 'numeric', month: 'short' })
+  }
+  if (period === 'week') {
+    if (stap === 0) return 'Deze week'
+    if (stap === -1) return 'Vorige week'
+    const laatste = new Date(eind); laatste.setDate(laatste.getDate() - 1)
+    return `${dmFmt(start)} – ${dmFmt(laatste)}`
+  }
+  if (stap === 0) return 'Deze maand'
+  const naam = start.toLocaleDateString('nl-NL', { month: 'long', ...(start.getFullYear() !== new Date().getFullYear() ? { year: 'numeric' } : {}) })
+  return naam.charAt(0).toUpperCase() + naam.slice(1)
 }
 
 // De periode-keuze en de knop naar alle statistieken staan in de werkbalk van
@@ -77,6 +102,8 @@ function rangeFor(period, custom) {
 // eerst.
 export default function PeriodStatsBar({
   kleuren = null,
+  // Desktop: periode met pijltjes op dezelfde regel als de stats.
+  periodeInRij = false, stap = 0, onStap = null,
   leadService, coachId, isMobile, refreshKey = 0,
   period: periodProp = null, onPeriodChange = null,
   customRange: customProp = null, onCustomRange = null,
@@ -108,7 +135,7 @@ export default function PeriodStatsBar({
     const load = async (silent = false) => {
       if (!silent) setLoading(true)
       try {
-        const { start, end } = rangeFor(period, customRange)
+        const { start, end } = rangeFor(period, customRange, stap)
         const [funnel, react, kpiT] = await Promise.all([
           leadService.getRangeFunnelStats(coachId, start, end),
           leadService.getRangeReactionStats ? leadService.getRangeReactionStats(coachId, start, end) : Promise.resolve(null),
@@ -147,7 +174,7 @@ export default function PeriodStatsBar({
     return () => { alive = false; stop() }
     // refreshKey verandert bij elke reactie/DM/lead-mutatie in het bord, zodat
     // de bovenste stat-bar direct meeloopt (i.p.v. pas bij periode-wissel).
-  }, [period, customRange, coachId, leadService, refreshKey, targetsKey])
+  }, [period, customRange, stap, coachId, leadService, refreshKey, targetsKey])
 
   // (De groeigrafiek-data werd hier elke minuut opgehaald maar nergens
   // getoond — zwaarste query op de database. Weggehaald 21 okt 2026; de
@@ -175,7 +202,7 @@ export default function PeriodStatsBar({
   const dateInput = { background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,215,0,0.3)', borderRadius: 6, color: '#fff', fontSize: '0.8rem', fontWeight: 700, padding: '0.35rem 0.5rem', fontFamily: 'inherit', outline: 'none', colorScheme: 'dark' }
 
   return (
-    <div style={{ padding: isMobile ? '0.6rem 0.75rem' : '0.7rem 1rem', borderBottom: '1px solid rgba(255,255,255,0.06)' }}>
+    <div style={{ padding: isMobile ? '0.6rem 0.75rem' : (verbergControls ? '0.25rem 1rem 0' : '0.7rem 1rem'), borderBottom: !isMobile && verbergControls ? 'none' : '1px solid rgba(255,255,255,0.06)' }}>
 {!verbergControls && (
         <>
       {/* Rij 1 — periode als dropdown, daarnaast de knop naar alle stats.
@@ -227,7 +254,41 @@ export default function PeriodStatsBar({
       )}
 
       {/* Rij 2 — stats: gekleurd icoon (welke) + getal; label als tooltip */}
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: isMobile ? 'center' : 'flex-start', gap: isMobile ? 7 : 18, overflowX: 'auto', WebkitOverflowScrolling: 'touch', marginTop: 10, paddingBottom: 2 }}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: isMobile || periodeInRij ? 'center' : 'flex-start', gap: isMobile ? 7 : 18, overflowX: 'auto', WebkitOverflowScrolling: 'touch', marginTop: !isMobile && verbergControls ? 0 : 10, paddingBottom: 2 }}>
+        {/* Desktop: periode met pijltjes vooraan, de rij gecentreerd. */}
+        {periodeInRij && (() => {
+          const pijl = (uit) => ({
+            width: 36, height: 36, flexShrink: 0, padding: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
+            background: 'transparent', border: 'none', color: uit ? 'rgba(255,255,255,0.2)' : '#fff',
+            cursor: uit ? 'default' : 'pointer', touchAction: 'manipulation', WebkitTapHighlightColor: 'transparent',
+          })
+          const kanPijl = period !== 'custom' && !!onStap
+          const volgendeUit = !kanPijl || stap >= 0
+          return (
+            <div style={{
+              flexShrink: 0, display: 'inline-flex', alignItems: 'center',
+            }}>
+              <button type="button" onClick={() => kanPijl && onStap(stap - 1)} disabled={!kanPijl} aria-label="Vorige periode" title="Vorige" style={pijl(!kanPijl)}>
+                <ChevronLeft size={22} strokeWidth={2.8} />
+              </button>
+              <div style={{ position: 'relative', display: 'inline-flex', alignItems: 'center', alignSelf: 'stretch', padding: '0 0.3rem' }}>
+                <CalendarCheck size={19} color="rgba(255,255,255,0.6)" style={{ flexShrink: 0, marginRight: 7 }} />
+                <span style={{ fontSize: '1.15rem', fontWeight: 900, color: '#fff', whiteSpace: 'nowrap', minWidth: 96, textAlign: 'center' }}>{periodeNaam(period, stap)}</span>
+                <ChevronDown size={16} color="rgba(255,255,255,0.5)" style={{ flexShrink: 0, marginLeft: 6 }} />
+                <select value={period === 'lastMonth' ? 'month' : period} onChange={(e) => setPeriod(e.target.value)} aria-label="Periode"
+                  style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', opacity: 0, cursor: 'pointer', border: 'none', background: 'transparent', fontFamily: 'inherit' }}>
+                  <option value="day">Dag</option>
+                  <option value="week">Week</option>
+                  <option value="month">Maand</option>
+                  <option value="custom">Eigen datum</option>
+                </select>
+              </div>
+              <button type="button" onClick={() => !volgendeUit && onStap(stap + 1)} disabled={volgendeUit} aria-label="Volgende periode" title="Volgende" style={pijl(volgendeUit)}>
+                <ChevronRight size={22} strokeWidth={2.8} />
+              </button>
+            </div>
+          )
+        })()}
         {items.map((it) => {
           // Doel voor de huidige periode (alleen dag/week). Toont "/ doel"
           // erachter; het getal blijft altijd bold wit (geen kleur).
@@ -242,17 +303,17 @@ export default function PeriodStatsBar({
                 onKeyDown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setShowOmzet(true) } },
               } : {})}
               style={{
-                display: 'inline-flex', alignItems: 'center', gap: 4, flexShrink: 0,
+                display: 'inline-flex', alignItems: 'center', gap: isMobile ? 4 : 6, flexShrink: 0,
                 ...(it.key === 'omzet' ? {
                   cursor: 'pointer', padding: '0.25rem 0.45rem', margin: '-0.25rem -0.45rem', borderRadius: 8,
                   touchAction: 'manipulation', WebkitTapHighlightColor: 'transparent',
                 } : {}),
               }}>
-              <it.Icon size={15} color={it.color} strokeWidth={2.4} style={{ flexShrink: 0 }} />
-              <span style={{ fontSize: isMobile ? '0.95rem' : '1.25rem', fontWeight: 900, color: '#fff', fontVariantNumeric: 'tabular-nums', lineHeight: 1, opacity: loading ? 0.45 : 1 }}>
+              <it.Icon size={isMobile ? 15 : 20} color={it.color} strokeWidth={2.4} style={{ flexShrink: 0 }} />
+              <span style={{ fontSize: isMobile ? '0.95rem' : '1.55rem', fontWeight: 900, color: '#fff', fontVariantNumeric: 'tabular-nums', lineHeight: 1, opacity: loading ? 0.45 : 1 }}>
                 {it.value}
                 {target != null && (
-                  <span style={{ fontSize: isMobile ? '0.65rem' : '0.8rem', fontWeight: 700, color: 'rgba(255,255,255,0.4)' }}>
+                  <span style={{ fontSize: isMobile ? '0.65rem' : '0.95rem', fontWeight: 700, color: 'rgba(255,255,255,0.4)' }}>
                     {' / '}{fmtTarget(it.key, target)}
                   </span>
                 )}

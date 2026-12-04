@@ -568,3 +568,11 @@ grant execute on function public.get_dm_list_v5(uuid, integer, timestamptz, time
 --   Groep 2 (DM 19-30 nov, niet gereageerd) is in zijn woorden niet nieuw. v5 plaatst
 --   ze nog wel zodra groep 1 leeg is (ma 7 dec). Zijn keuze voor de volgende groep
 --   stond op 4 dec open; pas de selectie pas aan als hij gekozen heeft.
+
+-- ---------------------------------------------------------------------------
+-- 10. 4 dec 2026 (middag): volgende groep gekozen, zie dm-lijst-nooit-gereageerd.sql
+-- ---------------------------------------------------------------------------
+-- Kersten koos: eerst de 85 van groep 2, daarna mannen die nooit reageerden
+-- (nieuwste lead eerst). Voor za 5 dec met de hand geplaatst: 85 + 15. Daarna is
+-- get_dm_list_v5 leeg (groep 1 = 0, groep 2 = 0): de routine ruimt nog wel op,
+-- maar plaatst niets meer. Gino vult na elke ronde zelf, met label.

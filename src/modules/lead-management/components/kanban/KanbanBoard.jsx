@@ -164,7 +164,10 @@ export default function KanbanBoard({
   }
   // Periode en 'alle statistieken' staan in de werkbalk; de stats-balk toont
   // alleen nog de cijfers en krijgt deze waarden als props.
-  const [statsPeriode, setStatsPeriode] = useState('day')
+  const [statsPeriode, setStatsPeriodeKaal] = useState('day')
+  // Stap terug in de tijd bij de pijltjes (0 = vandaag/deze week/deze maand).
+  const [statsStap, setStatsStap] = useState(0)
+  const setStatsPeriode = (p) => { setStatsPeriodeKaal(p); setStatsStap(0) }
   const [statsRange, setStatsRange] = useState({ start: '', end: '' })
   const [statsVolledig, setStatsVolledig] = useState(false)
   const [dueCalls, setDueCalls] = useState([])
@@ -2104,6 +2107,7 @@ export default function KanbanBoard({
                 verbergControls
                 kleuren={statKleuren(sections)}
                 period={statsPeriode} onPeriodChange={setStatsPeriode}
+                periodeInRij stap={statsStap} onStap={setStatsStap}
                 customRange={statsRange} onCustomRange={setStatsRange}
               />}
 
@@ -2112,7 +2116,7 @@ export default function KanbanBoard({
               inhoud niet verspringt). De echte balk is fixed via createPortal
               (body) en zit met top=max(PIN_OFFSET, natuurlijke top) exact boven
               die placeholder; zodra je voorbij scrollt klemt 'ie bovenin vast. */}
-          <div ref={barSlotRef} style={{ height: barHeight || 46, margin: '0.4rem 0' }} />
+          <div ref={barSlotRef} style={{ height: barHeight || 46, margin: isMobile ? '0.4rem 0' : '0.2rem 0 0.4rem' }} />
           {createPortal(
           <div ref={toolbarRef} style={{
             position: 'fixed', zIndex: 500,
@@ -2144,6 +2148,7 @@ export default function KanbanBoard({
                 kleuren={statKleuren(sections)}
                 period={statsPeriode} onPeriodChange={setStatsPeriode}
                 customRange={statsRange} onCustomRange={setStatsRange}
+                stap={statsStap}
               />
               </div>
             )}
@@ -2404,6 +2409,8 @@ export default function KanbanBoard({
 
             {/* Periode, Stats en Ads horen bij dezelfde balk: zelfde rand,
                 scheidingslijnen ertussen, geen losse blokjes meer. */}
+            {/* Desktop: de periode staat met pijltjes op de stats-regel erboven. */}
+            {isMobile && (<>
             <span style={{ width: 1, alignSelf: 'stretch', background: 'rgba(255,255,255,0.1)' }} />
             <div style={{
               position: 'relative', flexShrink: 0, display: 'inline-flex', alignItems: 'center',
@@ -2425,6 +2432,7 @@ export default function KanbanBoard({
                 ))}
               </select>
             </div>
+            </>)}
 
             <span style={{ width: 1, alignSelf: 'stretch', background: 'rgba(255,255,255,0.1)' }} />
             <button onClick={() => setStatsVolledig(true)} title="Alle statistieken"
@@ -2776,6 +2784,7 @@ export default function KanbanBoard({
                 kleuren={statKleuren(sections)}
                 period={statsPeriode} onPeriodChange={setStatsPeriode}
                 customRange={statsRange} onCustomRange={setStatsRange}
+                stap={statsStap}
               />
                 {/* Fullscreen toolbar */}
                 <div style={{ display: 'flex', alignItems: 'center', gap: '0.375rem', marginBottom: '0.5rem' }}>

@@ -15,7 +15,7 @@ import { colors } from '../../ui/tokens'
 // Met extensie: ginoTimer.js en GinoTimer.jsx botsen anders op macOS (hoofdletterongevoelig).
 import { useGinoTimer, speelGeluid, klok, KIES_EVENT, openTimerKiezer } from './ginoTimer.js'
 import { TimerKiezer } from './GinoTimer.jsx'
-import { logTimerTijd, vinkTaakAf, laadTakenVandaag } from './timerActies'
+import { rondAf, vinkTaakAf, laadTakenVandaag } from './timerActies'
 
 const WIT = colors.textPrimary
 const ZACHT = colors.textSecondary
@@ -25,6 +25,7 @@ const PLEK_SLEUTEL = 'gino_timer_vak_plek'
 // Breedte (rechterrand slepen, 4 dec 2026): vanaf BREED staat alles naast elkaar.
 const BREEDTE_SLEUTEL = 'gino_timer_vak_breedte'
 const BREED = 340
+const TAAK_MIN = 110
 const leesBreedte = () => { try { const b = Number(localStorage.getItem(BREEDTE_SLEUTEL)); return b > 0 ? b : null } catch { return null } }
 const RAND = 8
 const TIK = { minWidth: 44, minHeight: 44, border: 'none', background: 'transparent', color: WIT, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 0, fontFamily: 'inherit', touchAction: 'manipulation', WebkitTapHighlightColor: 'transparent', flexShrink: 0 }
@@ -60,14 +61,26 @@ function TimerVak({ timer }) {
   // elke seconde terugzet.
   useLayoutEffect(() => {
     const rij = rijRef.current
-    if (rij) {
+    const vak = vakRef.current
+    if (rij && vak) {
       rij.style.zoom = '1'
-      rij.style.width = '100%'
-      const nodig = rij.scrollWidth, ruimte = rij.clientWidth
+      rij.style.width = ''
+      const cs = getComputedStyle(vak)
+      const ruimte = vak.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight)
+      const kids = [...rij.children]
+      let nodig
+      if (breed) {
+        // Naast elkaar: vaste onderdelen op ware breedte + de taak op zijn minimum.
+        const gat = parseFloat(getComputedStyle(rij).columnGap) || 0
+        nodig = kids.reduce((som, k) => som + (k.dataset.taak ? TAAK_MIN : k.scrollWidth), 0) + gat * Math.max(0, kids.length - 1)
+      } else {
+        nodig = Math.max(0, ...kids.map(k => (k.dataset.taak ? 0 : k.scrollWidth)))
+      }
       const schaal = nodig > ruimte + 1 ? Math.max(0.45, ruimte / nodig) : 1
       if (schaal < 1) {
+        // px in plaats van %: px schaalt in elke browser netjes mee met zoom.
         rij.style.zoom = String(schaal)
-        rij.style.width = `${100 / schaal}%`
+        rij.style.width = `${ruimte / schaal}px`
       }
     }
     const el = vakRef.current
@@ -148,7 +161,8 @@ function TimerVak({ timer }) {
     try { localStorage.removeItem(PLEK_SLEUTEL); localStorage.removeItem(BREEDTE_SLEUTEL) } catch { /* privémodus */ }
   }
 
-  const stop = () => { const s = timer.stand; timer.sluit(); logTimerTijd(s) }
+  const stop = () => { const s = timer.stand; timer.sluit(); rondAf(s) }
+  const sluit = () => { const s = timer.stand; timer.sluit(); rondAf(s) }
   const afvinken = async () => {
     const s = timer.stand
     if (!s) return
@@ -157,7 +171,7 @@ function TimerVak({ timer }) {
     setBezig(false)
     if (!ok) { setMislukt(true); return }
     timer.sluit()
-    logTimerTijd(s)
+    rondAf(s, true)
     // Klaar: meteen de kiezer voor de volgende taak (4 dec 2026, Kersten).
     openTimerKiezer()
   }
@@ -199,7 +213,7 @@ function TimerVak({ timer }) {
           }}><span style={{ whiteSpace: 'nowrap' }}>Afvinken → volgende</span></button>
           <div style={{ display: 'flex', flexShrink: 0, ...(breed ? {} : { width: '100%', justifyContent: 'space-between' }) }}>
             <button type="button" onClick={() => timer.verleng(10)} style={{ ...TIK, minHeight: 36, padding: '0 8px', fontSize: '0.85rem', fontWeight: 900 }}><span style={{ whiteSpace: 'nowrap' }}>+10 MIN</span></button>
-            <button type="button" onClick={timer.sluit} aria-label="Sluiten" title="Sluiten" style={{ ...TIK, minHeight: 36 }}><X size={20} strokeWidth={2.8} /></button>
+            <button type="button" onClick={sluit} aria-label="Sluiten" title="Sluiten" style={{ ...TIK, minHeight: 36 }}><X size={20} strokeWidth={2.8} /></button>
           </div>
         </>
       ) : (
@@ -246,8 +260,8 @@ function TimerVak({ timer }) {
 
 function Titel({ tekst, breed = false }) {
   return (
-    <div style={{
-      ...(breed ? { flex: 1, minWidth: 110, textAlign: 'left' } : { width: '100%', textAlign: 'center' }), fontSize: breed ? '1rem' : '0.92rem', fontWeight: 800, lineHeight: 1.25, color: WIT,
+    <div data-taak="1" style={{
+      ...(breed ? { flex: 1, minWidth: TAAK_MIN, textAlign: 'left' } : { width: '100%', textAlign: 'center' }), fontSize: breed ? '1rem' : '0.92rem', fontWeight: 800, lineHeight: 1.25, color: WIT,
       display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden', wordBreak: 'break-word',
     }}>{tekst}</div>
   )
@@ -264,7 +278,7 @@ function KiezerVenster({ timer, onSluit }) {
   }, [onSluit])
 
   const start = (taak, minuten) => {
-    if (timer.stand) logTimerTijd(timer.stand)
+    if (timer.stand) rondAf(timer.stand)
     timer.start(taak, minuten)
     onSluit()
   }
