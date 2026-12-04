@@ -20,7 +20,9 @@
 // Alleen gemeten uren zonder afspraak of timer krijgen een eigen blok.
 
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Bell, ChevronDown } from 'lucide-react'
+import { Bell, ChevronDown, Plus } from 'lucide-react'
+import { supabase } from '../../lib/supabase'
+import { GOOGLE_KLEUREN } from './googleKleur'
 import { NIET_GEPOST, NIET_GEPOST_LABEL, NIET_GEPOST_KLEUR, openItem } from './contentStatusData'
 // Met extensie: ginoTimer.js en GinoTimer.jsx botsen anders op macOS.
 import { useLopendeTimer } from './ginoTimer.js'
@@ -31,6 +33,29 @@ const DAGLETTER = ['ZO', 'MA', 'DI', 'WO', 'DO', 'VR', 'ZA']
 const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 // Call met naam: 'Call Juliette'; titels met al 'call' of 'check' erin blijven zo.
 const blokNaam = (b) => (b.soort === 'call' && !/call|check/i.test(b.titel || '') ? `Call ${b.titel}` : b.titel)
+// Lege plek vullen (4 dec 2026): voorbij = wat je deed (timersessie, afgevinkt),
+// nog te gaan = plannen (productivity_task met tijd en kleur).
+const VUL_DUUR = [30, 60, 90, 120, 180]
+const VUL_KLEUREN = [3, 6, 9, 7, 10, 2, 11, 8]
+const hhmm = (m) => `${String(Math.floor(m / 60) % 24).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`
+async function vulPlek({ k, start, duur, titel, kleur, voorbij }) {
+  const { data } = await supabase.auth.getUser().then(r => r, () => ({ data: null }))
+  if (!data?.user?.id) return { error: 'Niet ingelogd' }
+  const eind = Math.min(24 * 60, start + duur)
+  if (voorbij) {
+    const d0 = nlMiddernacht(k).getTime()
+    return supabase.from('business_os_timer_sessies').insert({
+      taak_titel: titel, taak_soort: 'eigen', start_at: new Date(d0 + start * 60000).toISOString(), eind_at: new Date(d0 + eind * 60000).toISOString(),
+      gepland_min: eind - start, gewerkt_min: eind - start, afgevinkt: true,
+    }).then(r => r, e => ({ error: e }))
+  }
+  return supabase.from('productivity_tasks').insert({
+    coach_id: data.user.id, title: titel, status: 'active', scheduled_date: k,
+    scheduled_start_time: hhmm(start), scheduled_end_time: eind >= 24 * 60 ? '23:59' : hhmm(eind),
+    estimated_minutes: eind - start, color: GOOGLE_KLEUREN[kleur] || null,
+  }).then(r => r, e => ({ error: e }))
+}
+
 const uur = (m) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`
 
 // Moment(en) → minuten binnen de dag k (NL-tijd), afgekapt op de dag.
@@ -61,7 +86,7 @@ function banen(lijst) {
 }
 
 // uitlicht: 'YYYY-MM-DD' die Gino aanwijst; die kolom gloeit, de rest dimt.
-export default function GinoWeek({ dagen, items, tijd = null, onKies, hoogte = 380, nu: nuProp = null, uitlicht = null, isMobile = false }) {
+export default function GinoWeek({ dagen, items, tijd = null, onKies, onGewijzigd, hoogte = 380, nu: nuProp = null, uitlicht = null, isMobile = false }) {
   const lopend = useLopendeTimer()
   const [nu, setNu] = useState(() => nuProp || new Date())
   useEffect(() => {
@@ -75,6 +100,30 @@ export default function GinoWeek({ dagen, items, tijd = null, onKies, hoogte = 3
   const [lens, setLens] = useState(null)
   // Welke dag zijn lijst open heeft. Klik ergens anders sluit hem.
   const [openDag, setOpenDag] = useState(null)
+  // Lege plek die je aan het vullen bent: { k, start, voorbij }.
+  const [vul, setVul] = useState(null)
+  const [vulTitel, setVulTitel] = useState('')
+  const [vulDuur, setVulDuur] = useState(60)
+  const [vulKleur, setVulKleur] = useState(3)
+  const [vulBezig, setVulBezig] = useState(false)
+  useEffect(() => {
+    if (!vul) return undefined
+    const dicht = () => setVul(null)
+    const esc = (e) => { if (e.key === 'Escape') setVul(null) }
+    document.addEventListener('click', dicht)
+    window.addEventListener('keydown', esc)
+    return () => { document.removeEventListener('click', dicht); window.removeEventListener('keydown', esc) }
+  }, [vul])
+  const openVul = (k, start, voorbij) => { setVul({ k, start, voorbij }); setVulTitel(''); setVulDuur(60) }
+  const bewaarVul = async () => {
+    if (!vul || !vulTitel.trim() || vulBezig) return
+    setVulBezig(true)
+    const { error } = await vulPlek({ ...vul, duur: vulDuur, titel: vulTitel.trim().slice(0, 200), kleur: vulKleur })
+    setVulBezig(false)
+    if (error) { console.error('Plek vullen mislukt:', error); return }
+    setVul(null)
+    onGewijzigd?.()
+  }
   useEffect(() => {
     if (!openDag) return undefined
     const dicht = () => setOpenDag(null)
@@ -185,6 +234,10 @@ export default function GinoWeek({ dagen, items, tijd = null, onKies, hoogte = 3
         .gw-cap { transition: transform .15s, box-shadow .15s, background .15s }
         .gw-cap:hover { transform: scale(1.03); z-index: 3 }
         .gw-dag:hover .gw-kolomlijn { opacity: 1 }
+        .gw-leeg { transition: background .15s, border-color .15s }
+        .gw-leeg .gw-leeg-tekst { opacity: 0; transition: opacity .15s }
+        .gw-leeg:hover { background: rgba(255,255,255,0.06) !important; border-color: rgba(255,255,255,0.4) !important }
+        .gw-leeg:hover .gw-leeg-tekst { opacity: 1 }
         .gw-scroll { scrollbar-width: none } .gw-scroll::-webkit-scrollbar { display: none }
       `}</style>
 
@@ -243,7 +296,7 @@ export default function GinoWeek({ dagen, items, tijd = null, onKies, hoogte = 3
                   <span style={{ fontSize: 11, fontWeight: 900, letterSpacing: '.06em', color: isVandaag ? '#fff' : 'rgba(255,255,255,0.55)' }}>{DAGLETTER[d.getDay()]}</span>
                   <span style={{
                     fontSize: 17, fontWeight: 900, lineHeight: '22px', fontVariantNumeric: 'tabular-nums',
-                    ...(isVandaag ? { color: '#000', background: '#fff', borderRadius: 6, padding: '0 6px' } : { color: '#fff' }),
+                    ...(isVandaag ? { color: '#000', background: '#fff', borderRadius: 6, padding: '0 6px' } : { color: verleden ? 'rgba(255,255,255,0.5)' : '#fff' }),
                   }}>{d.getDate()}</span>
                 </div>
                 {los.length > 0 && (
@@ -296,11 +349,46 @@ export default function GinoWeek({ dagen, items, tijd = null, onKies, hoogte = 3
 
               {/* tijdlijn van de dag */}
               <div style={{ position: 'relative', height: lijnH, ...rest }}>
-                {isVandaag && (
-                  <div aria-hidden style={{ position: 'absolute', inset: 0, overflow: 'hidden', pointerEvents: 'none', borderRadius: 10 }}>
-                    <div style={{ height: '30%', background: `linear-gradient(to bottom, ${G}00, ${G}14, ${G}00)`, animation: 'gw-scan 4s ease-in-out infinite' }} />
-                  </div>
+                {/* Geweest: gearceerd tot nu; te gaan: zwart */}
+                {(verleden || (isVandaag && nuMin > van)) && (
+                  <div aria-hidden style={{
+                    position: 'absolute', left: -4, right: -4, top: 0, height: verleden ? '100%' : y(Math.min(tot, nuMin)), pointerEvents: 'none', zIndex: 0,
+                    background: 'repeating-linear-gradient(135deg, rgba(255,255,255,0.045) 0 2px, transparent 2px 9px)',
+                  }} />
                 )}
+                {/* Lege uren: opvolgende lege uren = één klikbaar veld (geweest en te gaan apart);
+                    de klikplek bepaalt het uur. Hover toont de tijden. */}
+                {(() => {
+                  const velden = []
+                  for (let h = van; h < tot; h += 60) {
+                    const bezet = getimed.some(b => Math.min(b.echtEind ?? b.eindMin, h + 60) - Math.max(b.startMin, h) > 20)
+                    if (bezet) continue
+                    const voorbij = verleden || (isVandaag && h + 60 <= nuMin)
+                    const vorige = velden[velden.length - 1]
+                    if (vorige && vorige.tot === h && vorige.voorbij === voorbij) vorige.tot = h + 60
+                    else velden.push({ van: h, tot: h + 60, voorbij })
+                  }
+                  return velden.map(v => {
+                    const top = y(v.van) + 1, hh = Math.max(8, y(v.tot) - y(v.van) - 2)
+                    const tekst = v.voorbij ? 'Wat deed je?' : 'Plannen'
+                    return (
+                      <button key={`v${v.van}`} type="button" className="gw-leeg" title={`${uur(v.van)}–${uur(v.tot)} leeg · klik: ${tekst.toLowerCase()}`}
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          const r = e.currentTarget.getBoundingClientRect()
+                          const m = minuutBij(top + (e.clientY - r.top))
+                          openVul(k, Math.max(v.van, Math.min(v.tot - 60, Math.floor(m / 60) * 60)), v.voorbij)
+                        }} style={{
+                          position: 'absolute', top, height: hh, left: 0, right: 0, zIndex: 0, padding: '0 6px', margin: 0, boxSizing: 'border-box',
+                          display: 'flex', alignItems: hh >= 40 ? 'flex-start' : 'center', paddingTop: hh >= 40 ? 5 : 0, gap: 4, cursor: 'pointer', fontFamily: 'inherit', borderRadius: 6,
+                          background: 'transparent', border: `1px dashed ${v.voorbij ? 'rgba(255,255,255,0.10)' : 'rgba(255,255,255,0.18)'}`,
+                          color: 'rgba(255,255,255,0.7)', fontSize: 10, fontWeight: 800, overflow: 'hidden', whiteSpace: 'nowrap',
+                        }}>
+                        {hh >= 14 && <><Plus size={10} strokeWidth={3} style={{ flexShrink: 0 }} /><span className="gw-leeg-tekst">{tekst} · {uur(v.van)}–{uur(v.tot)}</span></>}
+                      </button>
+                    )
+                  })
+                })()}
                 {getimed.map((b, bi) => {
                   const top = y(Math.max(van, b.startMin))
                   const h = Math.max(18, y(Math.min(tot, b.eindMin)) - top - 2)
@@ -309,7 +397,8 @@ export default function GinoWeek({ dagen, items, tijd = null, onKies, hoogte = 3
                   const gemeten = b.soort === 'gemeten'
                   const timer = b.soort === 'timer' || b.soort === 'live'
                   // Afspraak: effen Google-kleur; timer: omlijnd; alleen gemeten: per uur de stukken.
-                  const voorbij = !timer && !gemeten && isVandaag && b.echtEind <= nuMin && !b.rand?.length
+                  // Geweest: afspraak die al voorbij is, gedempt; wat nog komt in volle kleur.
+                  const voorbij = !timer && !gemeten && (verleden || (isVandaag && b.echtEind <= nuMin))
                   const label = blokNaam(b)
                   return (
                     <div key={b.id} className="gw-cap"
@@ -320,7 +409,7 @@ export default function GinoWeek({ dagen, items, tijd = null, onKies, hoogte = 3
                         justifyContent: hoog ? 'flex-start' : 'center', gap: 1,
                         background: gemeten ? 'transparent' : timer ? (b.soort === 'live' ? 'rgba(16,185,129,0.22)' : 'rgba(255,255,255,0.08)') : (b.kleur || 'rgba(255,255,255,0.14)'),
                         border: timer ? `1.5px solid ${b.soort === 'live' ? '#10b981' : '#fff'}` : 'none',
-                        opacity: voorbij ? 0.45 : 1, zIndex: timer ? 2 : 1,
+                        opacity: voorbij ? 0.6 : 1, filter: voorbij ? 'saturate(.55)' : 'none', zIndex: timer ? 2 : 1,
                         transformOrigin: 'top', animation: `gw-capsule .45s cubic-bezier(.2,.8,.2,1) ${300 + di * 60 + bi * 30}ms both`,
                       }}>
                       {gemeten && (
@@ -342,6 +431,45 @@ export default function GinoWeek({ dagen, items, tijd = null, onKies, hoogte = 3
                     </div>
                   )
                 })}
+                {/* Venster om een lege plek te vullen */}
+                {vul?.k === k && (
+                  <div onClick={(e) => e.stopPropagation()} style={{
+                    position: 'absolute', top: Math.max(0, Math.min(lijnH - 200, y(vul.start))), zIndex: 20, width: 230, padding: 10, boxSizing: 'border-box', cursor: 'default',
+                    ...(di >= dagen.length - 2 ? { right: 0 } : { left: 0 }),
+                    background: '#0a0a0a', border: '1px solid rgba(255,255,255,0.25)', borderRadius: 12, boxShadow: '0 14px 40px rgba(0,0,0,0.75)',
+                  }}>
+                    <div style={{ fontSize: 12, fontWeight: 900, color: '#fff', marginBottom: 6 }}>
+                      {uur(vul.start)} · {vul.voorbij ? 'Wat deed je?' : 'Plannen'}
+                    </div>
+                    <input autoFocus value={vulTitel} onChange={(e) => setVulTitel(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') bewaarVul() }}
+                      placeholder={vul.voorbij ? 'Bijv. Calls, sporten, admin' : 'Bijv. Content filmen'} style={{
+                        width: '100%', boxSizing: 'border-box', height: 34, padding: '0 9px', borderRadius: 8, background: 'rgba(255,255,255,0.06)',
+                        border: '1px solid rgba(255,255,255,0.18)', color: '#fff', fontFamily: 'inherit', fontSize: 13, fontWeight: 800, outline: 'none',
+                      }} />
+                    <div style={{ display: 'flex', gap: 4, marginTop: 8, flexWrap: 'wrap' }}>
+                      {VUL_DUUR.map(m => (
+                        <button key={m} type="button" onClick={() => setVulDuur(m)} style={{
+                          height: 26, padding: '0 8px', borderRadius: 7, cursor: 'pointer', fontFamily: 'inherit', fontSize: 11.5, fontWeight: 900,
+                          border: 'none', background: vulDuur === m ? '#fff' : 'rgba(255,255,255,0.08)', color: vulDuur === m ? '#000' : '#fff',
+                        }}>{duurKort(m)}</button>
+                      ))}
+                    </div>
+                    {!vul.voorbij && (
+                      <div style={{ display: 'flex', gap: 5, marginTop: 8 }}>
+                        {VUL_KLEUREN.map(c => (
+                          <button key={c} type="button" aria-label={`Kleur ${c}`} onClick={() => setVulKleur(c)} style={{
+                            width: 20, height: 20, borderRadius: '50%', cursor: 'pointer', background: GOOGLE_KLEUREN[c], padding: 0,
+                            border: vulKleur === c ? '2px solid #fff' : '2px solid transparent',
+                          }} />
+                        ))}
+                      </div>
+                    )}
+                    <button type="button" disabled={!vulTitel.trim() || vulBezig} onClick={bewaarVul} style={{
+                      marginTop: 10, width: '100%', height: 34, borderRadius: 8, border: 'none', background: '#fff', color: '#000', cursor: 'pointer',
+                      fontFamily: 'inherit', fontSize: 13, fontWeight: 900, opacity: !vulTitel.trim() || vulBezig ? 0.5 : 1,
+                    }}>{vulBezig ? 'Bezig…' : vul.voorbij ? 'Opslaan' : 'Inplannen'}</button>
+                  </div>
+                )}
                 {/* Herinneringen: dunne lijn op het moment, belletje + korte tekst; dekt niets af en vangt geen klik */}
                 {momenten.map(m => (
                   <div key={m.id} aria-label={`Herinnering ${uur(m.startMin)} ${m.titel}`} style={{

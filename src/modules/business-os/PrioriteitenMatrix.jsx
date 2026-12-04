@@ -38,6 +38,7 @@ import { X, Minus, Maximize2, Minimize2, Grid2x2, Check, CalendarDays, ChevronDo
 import { supabase } from '../../lib/supabase'
 import { colors } from '../../ui/tokens'
 import useZwevendVenster from '../../components/useZwevendVenster'
+import { TAAK_SLEEP_EVENT, TAKEN_GEWIJZIGD } from './takenEvents'
 
 const WIT = colors.textPrimary
 const ZACHT = colors.textSecondary
@@ -205,6 +206,11 @@ export default function PrioriteitenMatrix({ coachId, isMobile, onClose }) {
     setSecties(Object.fromEntries((s.data || []).map(x => [x.id, x.title])))
     setWegLijst(w.data || [])
   }, [coachId])
+  // Ingepland vanuit de week (of elders gewijzigd): opnieuw laden.
+  useEffect(() => {
+    window.addEventListener(TAKEN_GEWIJZIGD, laad)
+    return () => window.removeEventListener(TAKEN_GEWIJZIGD, laad)
+  }, [laad])
 
   useEffect(() => { laad() }, [laad])
 
@@ -370,6 +376,8 @@ export default function PrioriteitenMatrix({ coachId, isMobile, onClose }) {
       sleepteNet.current = true
       ev.preventDefault()
       setSleep({ taak: t, x: ev.clientX - (sx - r.left), y: ev.clientY - (sy - r.top), w: r.width, over: vakOnder(ev.clientX, ev.clientY) })
+      // Week in Business OS kan meekijken: naar een tijd slepen = inplannen (4 dec 2026).
+      window.dispatchEvent(new CustomEvent(TAAK_SLEEP_EVENT, { detail: { fase: 'beweeg', x: ev.clientX, y: ev.clientY, taak: t } }))
     }
     const opruimen = () => {
       clearTimeout(houdTimer)
@@ -384,6 +392,8 @@ export default function PrioriteitenMatrix({ coachId, isMobile, onClose }) {
       const vak = ev.type === 'pointerup' ? vakOnder(ev.clientX, ev.clientY) : null
       setSleep(null)
       if (vak) verplaats(t, vak)
+      // Niet op een vak losgelaten: misschien op de week (GinoWeek beslist).
+      window.dispatchEvent(new CustomEvent(TAAK_SLEEP_EVENT, { detail: { fase: vak || ev.type !== 'pointerup' ? 'weg' : 'los', x: ev.clientX, y: ev.clientY, taak: t } }))
       setTimeout(() => { sleepteNet.current = false }, 0)
     }
     window.addEventListener('pointermove', beweeg, { passive: false })

@@ -133,7 +133,7 @@ async function laadPeriode(van, tot, beperkt = false) {
     const eind = tijdMin(t.scheduled_end_time)
     const getimed = start != null && !!t.scheduled_date
     items.push({
-      id: `t${t.id}`, soort: 'taak', dag: t.scheduled_date || t.deadline,
+      id: `t${t.id}`, taakId: t.id, soort: 'taak', dag: t.scheduled_date || t.deadline,
       tijd: getimed ? String(t.scheduled_start_time).slice(0, 5) : null,
       startMin: getimed ? start : null,
       eindMin: getimed ? (eind != null && eind > start ? eind : Math.min(24 * 60, start + (Number(t.estimated_minutes) > 0 ? Number(t.estimated_minutes) : 30))) : null,
@@ -621,7 +621,7 @@ export default function GinoKalender({ verzoek, onSluit, onVraag, isMobile = fal
       {/* Week: de agenda als HUD */}
       {weergave === 'week' && (
         <div ref={weekVak} style={{ position: 'relative', flex: 1, minHeight: 0, padding: '14px 14px 10px' }}>
-          <GinoWeek isMobile={isMobile} dagen={weekDagen} items={Object.values(perDag).flat()} tijd={tijd} onKies={setGekozen} uitlicht={focus ? [...focus].find(f => /^\d{4}-\d{2}-\d{2}$/.test(f)) || null : null} hoogte={Math.max(220, weekH - 24)} />
+          <GinoWeek isMobile={isMobile} dagen={weekDagen} items={Object.values(perDag).flat()} tijd={tijd} onGewijzigd={laad} onKies={setGekozen} uitlicht={focus ? [...focus].find(f => /^\d{4}-\d{2}-\d{2}$/.test(f)) || null : null} hoogte={Math.max(220, weekH - 24)} />
           {items === null && (
             <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', pointerEvents: 'none' }}>
               <span style={{ width: 28, height: 28, borderRadius: '50%', border: `1.5px dashed ${A}`, animation: 'gk-draai 1.2s linear infinite' }} />

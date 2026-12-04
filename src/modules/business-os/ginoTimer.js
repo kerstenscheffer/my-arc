@@ -36,6 +36,15 @@ const bewaarStand = (s) => {
   try { window.dispatchEvent(new Event(TIMER_EVENT)) } catch { /* geen window */ }
 }
 
+// Timer starten buiten een component (week in Business OS, 4 dec 2026): zelfde
+// stand als useGinoTimer().start; de grote timer (TimerPoort) pakt hem via het event op.
+export function startTimerBuiten(taak, minuten) {
+  ontgrendelGeluid()
+  const ms = Math.round(minuten * 60000)
+  bewaarStand({ taak, totaal: ms, eind: Date.now() + ms, rest: null, gestart: Date.now() })
+}
+export const leesTimerStand = () => leesStand()
+
 export const restVan = (s, nu = Date.now()) => (!s ? 0 : s.eind ? Math.max(0, s.eind - nu) : Math.max(0, s.rest || 0))
 export const gewerktMinuten = (s) => (s ? Math.round((s.totaal - restVan(s)) / 60000) : 0)
 export const klok = (ms) => {
