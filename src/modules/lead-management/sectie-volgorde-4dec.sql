@@ -1,0 +1,7 @@
+-- 4 dec 2026 — kanban-volgorde (live uitgevoerd). Oude posities, om terug te zetten:
+-- DM vandaag -1, Latr-flw-up 0, Gesprek insta 1, Call voorgesteld 3, Ad lead/Mijn split/Mijn menu/Gidsen 4,
+-- Sales Call 5, No Show 6, Call afgewezen 6, Sale 7, Sale verloren 8, 1 Dag Stil 9, 2 Dagen Stil 10,
+-- 3+ Dagen Stil 11, Gesprek Whatsapp 12, Follow up stil 12, Nieuwe volgers 16, Niet geschikt 17, App → coaching 18.
+-- Nieuw: DM vandaag 0, Gesprek insta 1, Call voorgesteld 2, Sales Call 3, No Show 4, Ad lead 5, Mijn menu 6,
+-- Mijn split 7, Gidsen 8, Gesprek Whatsapp 9, Latr-flw-up 10, Sale 11, Sale verloren 12, Call afgewezen 13,
+-- 1 Dag Stil 14, 2 Dagen Stil 15, 3+ Dagen Stil 16, Follow up stil 17, Nieuwe volgers 18, Niet geschikt 19, App → coaching 20.

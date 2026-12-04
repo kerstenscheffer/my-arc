@@ -35,9 +35,29 @@ export const voornaam = (lead) => {
   return letters ? letters.charAt(0).toUpperCase() + letters.slice(1).toLowerCase() : ''
 }
 
+// Welke tool vulde een gekoppelde Insta-lead in? Map insta-lead-id →
+// { soort: 'menu' | 'split' | 'gidsen' | null, naam }, opgebouwd uit de tool-rijen op het bord (die hebben
+// gekoppelde_lead_id = de Insta-rij en lead_source mijn_menu / mijn_split).
+export function toolSoortMap(sections) {
+  const map = {}
+  for (const sec of sections || []) {
+    for (const l of sec.leads || []) {
+      if (!l.gekoppelde_lead_id) continue
+      const bron = String(l.lead_source || '').toLowerCase()
+      const soort = bron.includes('split') ? 'split' : bron.includes('menu') ? 'menu' : bron.includes('gids') ? 'gidsen' : null
+      // Ook de voornaam die hij in de tool invulde: "nobbyjanssen" → "Nobby".
+      map[l.gekoppelde_lead_id] = { soort, naam: l.first_name || '' }
+    }
+  }
+  return map
+}
+
 // Geeft { bericht, dagenStil } als de lead vandaag opgevolgd moet worden, anders null.
-export function opvolgStatus(lead, sectieTitel) {
-  const regel = regelVoor(sectieTitel)
+// tool: vulde deze Insta-lead de menu- of split-tool in (toolSoortMap), dan
+// krijgt hij in Gesprek insta het tool-bericht ("Hoe bevalt het menu?").
+export function opvolgStatus(lead, sectieTitel, tool = null) {
+  let regel = regelVoor(sectieTitel)
+  if (tool?.soort && (!regel || regel.id === 'gesprek')) regel = REGELS.find(r => r.id === tool.soort) || regel
   if (!regel || !lead) return null
   // Alleen opvolgen wie je via Insta of WhatsApp bereikt; alleen-mail telt
   // (voor nu) niet mee (4 dec 2026, Kersten).
@@ -50,7 +70,7 @@ export function opvolgStatus(lead, sectieTitel) {
   if (!laatst) return null
   const dagenStil = Math.floor((Date.now() - laatst) / DAG)
   if (dagenStil < regel.dagen) return null
-  const naam = voornaam(lead)
+  const naam = voornaam(tool?.naam ? { first_name: tool.naam } : lead)
   const bericht = regel.bericht.replace(' {naam}', naam ? ` ${naam}` : '')
   return { bericht, dagenStil, soort: regel.id }
 }

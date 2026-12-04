@@ -3,7 +3,7 @@
 // ALL LOGIC PRESERVED 1:1 FROM v6.4
 // STYLING: Compact headers, flush rows, no gradients, no glow, no boxShadow animations
 
-import { useState, useEffect, useLayoutEffect, useCallback, useRef, lazy, Suspense } from 'react'
+import { useState, useEffect, useLayoutEffect, useCallback, useRef, useMemo, lazy, Suspense } from 'react'
 import { createPortal } from '../../../../client/paginaPortal'
 import { useModalHost } from '../../../../coach/ModalHost'
 import { Plus, Settings, ChevronDown, ChevronUp, ChevronLeft, ChevronRight, GripVertical, Save, RotateCcw, Users, Instagram, Search, X, ArrowUp, ArrowUpDown, Clock, Maximize2, Minimize2, CheckCircle, Send, Zap, Flame, Phone, SlidersHorizontal, BarChart3, Megaphone, Eye, EyeOff } from 'lucide-react'
@@ -32,7 +32,7 @@ import DMBibleModal from '../DMBibleModal'
 import StartCampaignModal from '../StartCampaignModal'
 import WeekStatsModal from '../WeekStatsModal'
 import ContentChecklist from '../ContentChecklist'
-import { opvolgStatus } from './opvolgen'
+import { opvolgStatus, toolSoortMap } from './opvolgen'
 
 // Ads-overzicht (challenge-advertenties per hook) klapt open tussen de
 // zoekbalk en de secties. Lazy: pas laden als je op Ads klikt.
@@ -242,6 +242,8 @@ export default function KanbanBoard({
   const [globalPriorityOnly, setGlobalPriorityOnly] = useState(false)
   // Alleen leads met een gouden bolletje tonen (vandaag opvolgen, opvolgen.js).
   const [alleenOpvolgen, setAlleenOpvolgen] = useState(false)
+  // Insta-lead-id → welke tool hij invulde (menu/split), voor het juiste opvolgbericht.
+  const toolSoorten = useMemo(() => toolSoortMap(sections), [sections])
   const [callProposedLeadIds, setCallProposedLeadIds] = useState(() => new Set())
   // Lopende outreach-campagne (DM-run) — als gezet krijgt elke card een
   // campagne-DM-knop. Los van de auto-attributie-`activeCampaign`-prop hierboven.
@@ -269,7 +271,7 @@ export default function KanbanBoard({
   }, [globalPriorityOnly, coachId, leadService])
 
   const sectionPassesFilter = (lead, filter, section = null) => {
-    if (alleenOpvolgen && !opvolgStatus(lead, section?.title)) return false
+    if (alleenOpvolgen && !opvolgStatus(lead, section?.title, toolSoorten[lead.id])) return false
     // Globale prioriteit-override — één gate die hot, warm én call-voorgesteld
     // combineert: de lead passeert als hij hot OF warm is, OF een call
     // voorgesteld heeft gekregen. Call-voorgesteld = staat NU in de "Call
@@ -651,7 +653,7 @@ export default function KanbanBoard({
     const rang = (l) => {
       if (l.last_followup_sent_at && new Date(l.last_followup_sent_at).toDateString() === vandaag) return 4
       const hot = l.lead_temperature === 'hot'
-      if (opvolgStatus(l, section.title)) return hot ? 0 : 1
+      if (opvolgStatus(l, section.title, toolSoorten[l.id])) return hot ? 0 : 1
       return hot ? 2 : 3
     }
     return sorteerSectie(section).sort((a, b) => rang(a) - rang(b))
@@ -1771,6 +1773,7 @@ export default function KanbanBoard({
       <div key={lead.id} ref={(el) => { leadRefs.current[lead.id] = el }} style={{ transition: 'all 0.2s ease', borderRadius: isMobile ? '10px' : '12px', boxShadow: cardShadow }}>
         <KanbanCard
           lead={lead} sectionColor={section.color} isMobile={isMobile}
+          toolSoort={toolSoorten[lead.id]}
           onDragStart={(e) => onLeadDragStart(e, lead, section.id)}
           onEdit={(updates) => handleLeadEdit(lead, section, updates)}
           onDelete={() => handleLeadDelete(lead)}
@@ -2202,7 +2205,7 @@ export default function KanbanBoard({
             {/* Opvolg-teller: hoeveel gouden bolletjes er vandaag staan. Tik =
                 alleen die leads tonen; opgevolgd = weg uit de lijst. */}
             {(() => {
-              const aantal = sections.reduce((n, sec) => n + (sec.leads || []).filter(l => opvolgStatus(l, sec.title)).length, 0)
+              const aantal = sections.reduce((n, sec) => n + (sec.leads || []).filter(l => opvolgStatus(l, sec.title, toolSoorten[l.id])).length, 0)
               if (!aantal && !alleenOpvolgen) return null
               return (
                 <button

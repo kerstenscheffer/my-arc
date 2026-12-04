@@ -17,8 +17,8 @@ import {
 // Groet die bij de Insta-knop op het klembord komt. De naam is het eerste
 // woord, en bij een gebruikersnaam alleen de letters vooraan
 // ("viktor10283" → "Viktor", "kriss.mohabir" → "Kriss").
-const instaGroet = (lead) => {
-  const eerste = String(lead?.first_name || '').trim().split(/\s+/)[0] || ''
+const instaGroet = (lead, tool = null) => {
+  const eerste = String(tool?.naam || lead?.first_name || '').trim().split(/\s+/)[0] || ''
   const letters = (eerste.match(/^\p{L}+/u) || [''])[0]
   const naam = letters ? letters.charAt(0).toUpperCase() + letters.slice(1).toLowerCase() : ''
   const uur = new Date().getHours()
@@ -151,6 +151,7 @@ export default function KanbanCard({
   db,
   onRefresh,
   sectionTitle = '',
+  toolSoort = null, // { soort, naam } als deze Insta-lead een tool invulde
   onSalesCallClick,
   onMagnetAttached,
   activeCampaign = null,
@@ -227,7 +228,7 @@ export default function KanbanCard({
   useEffect(() => { setOpgevolgdOp(lead.last_followup_sent_at || null) }, [lead.last_followup_sent_at])
   const vandaagOpgevolgd = !!opgevolgdOp && new Date(opgevolgdOp).toDateString() === new Date().toDateString()
   // Gouden bolletje: deze lead moet vandaag opgevolgd worden (opvolgen.js).
-  const opvolg = vandaagOpgevolgd ? null : opvolgStatus(lead, sectionTitle)
+  const opvolg = vandaagOpgevolgd ? null : opvolgStatus(lead, sectionTitle, toolSoort)
   // Waar bereik je hem: Insta (insta-leads), WhatsApp (telefoon) of mail.
   const kanaal = kanaalVan(lead)
   const [updatingContacted, setUpdatingContacted] = useState(false)
@@ -724,7 +725,7 @@ export default function KanbanCard({
               data-no-click
               onClick={(e) => {
                 e.stopPropagation()
-                const tekst = opvolg ? opvolg.bericht : instaGroet(lead)
+                const tekst = opvolg ? opvolg.bericht : instaGroet(lead, toolSoort)
                 copyToClipboardSync(tekst)
                 try { navigator.clipboard?.writeText(tekst)?.catch(() => {}) } catch { /* klembord niet beschikbaar */ }
                 openKanaal(kanaal, tekst, opvolg?.soort)
