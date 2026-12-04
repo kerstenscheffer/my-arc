@@ -115,8 +115,12 @@ export default function TrainingWeekInzicht({ client, db, isMobile, workouts = [
     return () => { weg = true }
   }, [clientId, db])
   // De reden van de pauze op die dag ('' als er geen reden is opgegeven), of null als de klant niet op pauze stond.
+  // Een open pauze (geen resumed_at) telt alleen als de klant nu echt op pauze
+  // staat: bleef er een open rij achter na een nieuw traject, dan kleurde elke
+  // dag oranje 'Persoonlijk' (Andjenie, 4 dec 2026).
+  const opPauze = (client?.coaching_status || 'active') === 'paused'
   const pauzeVan = (k) => {
-    const raak = pauzes.filter(x => x.van <= k && (x.tot ? k <= x.tot : k <= sleutel(new Date())))
+    const raak = pauzes.filter(x => x.van <= k && (x.tot ? k <= x.tot : opPauze && k <= sleutel(new Date())))
     if (!raak.length) return null
     return (raak.find(x => x.reden) || raak[0]).reden
   }

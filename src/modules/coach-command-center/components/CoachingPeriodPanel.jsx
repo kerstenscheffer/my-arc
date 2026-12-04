@@ -8,12 +8,12 @@
 // State zit op clients.coaching_* — updates lopen via supabase + parent
 // onClientUpdate zodat de modal direct ververst.
 
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { createPortal } from '../../../client/paginaPortal'
 import { useModalHost } from '../../../coach/ModalHost'
 import {
   Clock, Play, Pause, Square, Settings, Check, X, AlertCircle,
-  Calendar, Hourglass, CalendarPlus, Lock, LockOpen, Euro,
+  Calendar, Hourglass, CalendarPlus, Lock, LockOpen, Euro, Video,
 } from 'lucide-react'
 import { supabase } from '../../../lib/supabase'
 
@@ -37,6 +37,7 @@ const formatDate = (iso) => {
 // Bereken: eind-datum, weken-gedaan, weken-totaal, weken-resterend, percentage
 import { computePeriod, hervatTraject, pauzeerTraject, isOnbeperkt } from './trajectPeriode'
 import BetaalPauze from './BetaalPauze'
+import { PAKKETTEN, zetPakket, zetMaandag } from '../klantPakket'
 
 // `menu`: alleen de acties als lijstje (dropdown onder de looptijd-lijn in de
 // kopregel); de voortgang zelf staat dan al in LooptijdKort.
@@ -56,6 +57,43 @@ export default function CoachingPeriodPanel({ client, coachId, isMobile, onClien
 
   const period = computePeriod(client)
   const status = client.coaching_status || 'active'
+
+  // Pakket + maandag check-in (4 dec 2026, Kersten): ook vanuit Coach Inzicht
+  // te beheren, niet alleen via de puntjes op de klantkaart. Zelfde kolommen
+  // (clients.pakket, clients.maandag_checkin) en events, dus het klantenbord
+  // en de filters op Command lopen meteen mee.
+  const [pakket, setPakket] = useState(client.pakket ?? null)
+  const [maandag, setMaandag] = useState(client.maandag_checkin ?? null)
+  useEffect(() => {
+    if (!menu) return undefined
+    let weg = false
+    supabase.from('clients').select('pakket, maandag_checkin').eq('id', client.id).maybeSingle()
+      .then(({ data }) => {
+        if (weg || !data) return
+        setPakket(data.pakket || 'midden')
+        setMaandag(data.maandag_checkin !== false)
+      }, () => {})
+    const opPakket = (e) => { if (e?.detail?.id === client.id) setPakket(e.detail.pakket) }
+    const opMaandag = (e) => { if (e?.detail?.id === client.id) setMaandag(!!e.detail.aan) }
+    window.addEventListener('myarc:pakket', opPakket)
+    window.addEventListener('myarc:maandag', opMaandag)
+    return () => {
+      weg = true
+      window.removeEventListener('myarc:pakket', opPakket)
+      window.removeEventListener('myarc:maandag', opMaandag)
+    }
+  }, [menu, client.id])
+  const kiesPakket = (id) => {
+    if (id === pakket) return
+    const oud = pakket
+    setPakket(id)
+    zetPakket(supabase, client.id, id).catch(e => { console.error('Pakket opslaan mislukt:', e); setPakket(oud) })
+  }
+  const wisselMaandag = () => {
+    const nieuw = !maandag
+    setMaandag(nieuw)
+    zetMaandag(supabase, client.id, nieuw).catch(e => { console.error('Maandag check-in opslaan mislukt:', e); setMaandag(!nieuw) })
+  }
 
   // ── Mutations ─────────────────────────────────────────────────────────────
   const saveSetup = async () => {
@@ -324,6 +362,29 @@ export default function CoachingPeriodPanel({ client, coachId, isMobile, onClien
     </button>
   )
 
+  const pakketBlok = pakket && (
+    <div style={{ padding: '0.4rem 0.7rem 0.45rem', borderTop: '1px solid rgba(255,255,255,0.06)', borderBottom: '1px solid rgba(255,255,255,0.06)', margin: '0.25rem 0' }}>
+      <div style={{ fontSize: '0.74rem', fontWeight: 900, color: '#fff', marginBottom: 6 }}>Pakket</div>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 4 }}>
+        {PAKKETTEN.map(p => (
+          <button key={p.id} type="button" onClick={() => kiesPakket(p.id)} style={{
+            height: 32, borderRadius: 8, border: `1px solid ${p.id === pakket ? '#fff' : 'rgba(255,255,255,0.14)'}`,
+            background: p.id === pakket ? '#fff' : 'transparent', color: p.id === pakket ? '#0a0a0a' : '#fff',
+            fontSize: '0.74rem', fontWeight: 900, fontFamily: 'inherit', cursor: 'pointer', whiteSpace: 'nowrap',
+            touchAction: 'manipulation', WebkitTapHighlightColor: 'transparent',
+          }}>{p.naam}</button>
+        ))}
+      </div>
+      {pakket !== 'app' && maandag !== null && (
+        <button type="button" onClick={wisselMaandag} style={{ ...menuRij(), padding: 0, marginTop: 4, minHeight: 36 }}>
+          <Video size={16} />
+          <span style={{ flex: 1 }}>Maandag check-in</span>
+          <span style={{ fontWeight: 900, color: maandag ? '#22c55e' : 'rgba(255,255,255,0.6)' }}>{maandag ? 'Aan' : 'Uit'}</span>
+        </button>
+      )}
+    </div>
+  )
+
   // Geen einddatum: alleen wat dan nog zin heeft.
   if (onbeperkt) {
     return (
@@ -333,6 +394,7 @@ export default function CoachingPeriodPanel({ client, coachId, isMobile, onClien
           {client.coaching_start_date && <> · sinds {formatDate(client.coaching_start_date)}</>}
         </div>
         <button onClick={() => setEditing(true)} style={menuRij()}><Settings size={16} /> Looptijd instellen</button>
+        {pakketBlok}
         {betalendRij}
         <button onClick={wisselSlot} disabled={busy} style={menuRij(opSlot ? '#ef4444' : undefined)}>
           {opSlot ? <><LockOpen size={16} /> Account ontgrendelen</> : <><Lock size={16} /> Account op slot</>}
@@ -363,6 +425,7 @@ export default function CoachingPeriodPanel({ client, coachId, isMobile, onClien
           {status !== 'paused' && (
             <button onClick={maakOnbeperkt} disabled={busy} style={menuRij()}><Clock size={16} /> Onbeperkt maken</button>
           )}
+          {pakketBlok}
           {betalendRij}
           <button onClick={wisselSlot} disabled={busy} style={menuRij(opSlot ? '#ef4444' : undefined)}>
             {opSlot ? <><LockOpen size={16} /> Account ontgrendelen</> : <><Lock size={16} /> Account op slot</>}
