@@ -7,7 +7,8 @@
 //
 // Loggen mag de actie zelf nooit breken: fouten worden alleen gelogd.
 
-export async function logPlanWijziging(db, { client, schema, dayKey, soort, oefening, was = null, reden = null }) {
+// gymBereik (4 dec 2026): 'alleen <gym>' of 'alle gyms', alleen bij 2+ sportscholen.
+export async function logPlanWijziging(db, { client, schema, dayKey, soort, oefening, was = null, reden = null, gymBereik = null }) {
   try {
     const sb = db?.supabase
     if (!sb || !client?.id || !soort) return
@@ -26,6 +27,7 @@ export async function logPlanWijziging(db, { client, schema, dayKey, soort, oefe
       door,
       // Waarom gewisseld (17 nov 2026): alleen meesturen als de klant iets koos.
       ...(reden ? { reden } : {}),
+      ...(gymBereik ? { gym_bereik: gymBereik } : {}),
     })
     if (error) console.warn('Planwijziging loggen mislukt:', error.message)
   } catch (e) {

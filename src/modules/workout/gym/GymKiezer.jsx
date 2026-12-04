@@ -10,23 +10,40 @@
 // staat op het moment dat je het eerste gewicht invult.
 
 import { useState, useEffect, useCallback } from 'react'
-import { MapPin, Check, Plus, X, Pencil, Trash2, ChevronDown } from 'lucide-react'
-import { haalGyms, kiesGym, bewaarGym, verwijderGym, eenheidLabel } from './GymService'
+import { MapPin, Check, Plus, X, Pencil, Trash2, ChevronDown, Star } from 'lucide-react'
+import { haalGyms, kiesGym, bewaarGym, verwijderGym, eenheidLabel, zetPrimaireGym } from './GymService'
 
 const LIJN = 'rgba(255,255,255,0.12)'
 
 export default function GymKiezer({ db, client, isMobile }) {
   const [gyms, setGyms] = useState([])
   const [actiefId, setActiefId] = useState(null)
+  const [primairId, setPrimairId] = useState(null)
   const [open, setOpen] = useState(false)
   const [beheer, setBeheer] = useState(false)
 
   const laad = useCallback(async () => {
     if (!db?.supabase || !client?.id) return
-    const { gyms: lijst, actiefId: id } = await haalGyms(db, client.id)
+    const { gyms: lijst, actiefId: id, primairId: pid, terugNaarPrimair } = await haalGyms(db, client.id)
     setGyms(lijst)
+    setPrimairId(pid)
+    if (terugNaarPrimair) {
+      // Nieuwe dag: de training start weer op de vaste sportschool.
+      setActiefId(pid)
+      const { error, planGewisseld } = await kiesGym(db, client.id, pid, { verhuisVandaag: false })
+      if (error) { setActiefId(id); return }
+      if (planGewisseld) window.dispatchEvent(new CustomEvent('myarc:plan-gewisseld'))
+      return
+    }
     setActiefId(id)
   }, [db, client?.id])
+
+  const wisselPrimair = async (gym) => {
+    const nieuw = primairId === gym.id ? null : gym.id
+    setPrimairId(nieuw)
+    const { error } = await zetPrimaireGym(db, client.id, nieuw)
+    if (error) { alert(`Opslaan mislukt: ${error}`); laad() }
+  }
 
   useEffect(() => { laad() }, [laad])
 
@@ -106,8 +123,23 @@ export default function GymKiezer({ db, client, isMobile }) {
                     {eenheidLabel(g.eenheid)}
                   </span>
                   {g.id === actiefId && <Check size={14} strokeWidth={3} color="#10b981" style={{ flexShrink: 0 }} />}
+                  {/* Ster = primaire sportschool: elke nieuwe dag start hierop. */}
+                  {gyms.length > 1 && (
+                    <span role="button" tabIndex={0} aria-label={primairId === g.id ? 'Niet meer vast' : 'Maak vaste sportschool'}
+                      title={primairId === g.id ? 'Vaste sportschool (tik om uit te zetten)' : 'Maak dit je vaste sportschool'}
+                      onClick={(e) => { e.stopPropagation(); wisselPrimair(g) }}
+                      onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); wisselPrimair(g) } }}
+                      style={{ flexShrink: 0, width: 30, height: 30, margin: '-6px -6px -6px 0', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}>
+                      <Star size={16} strokeWidth={2.6} color={primairId === g.id ? '#facc15' : 'rgba(255,255,255,0.35)'} fill={primairId === g.id ? '#facc15' : 'none'} />
+                    </span>
+                  )}
                 </button>
               ))}
+              {gyms.length > 1 && (
+                <div style={{ padding: '0.5rem 0.75rem', borderTop: `1px solid ${LIJN}`, fontSize: '0.74rem', fontWeight: 800, color: 'rgba(255,255,255,0.6)', lineHeight: 1.35 }}>
+                  ★ = je vaste sportschool. Elke nieuwe dag start je training daar.
+                </div>
+              )}
               <button
                 onClick={() => { setOpen(false); setBeheer(true) }}
                 style={{

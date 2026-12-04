@@ -7,6 +7,8 @@ import CustomExerciseModal from './CustomExerciseModal'
 import ExerciseService from '../../../../../services/ExerciseService'
 import WorkoutServiceNew from '../../../services/WorkoutServiceNew'
 import { logPlanWijziging } from '../../../services/planWijzigingLog'
+import { haalGyms } from '../../../gym/GymService'
+import { eigenPlanVoorGym, anderePlannenMetOefening } from '../../../gym/gymPlan'
 import { laadOefeningMedia } from '../../../utils/oefeningFoto'
 import { colors, space } from '../../../../../ui/tokens'
 import {
@@ -305,6 +307,25 @@ export default function SwapModal({ exercise, exerciseIndex, workoutDayKey, week
   const [vraagOok, setVraagOok] = useState(false)
   // Waarom wissel je? Eén tik, verplicht: de coach ziet de reden bij de wissel (17 nov 2026, Kersten).
   const [reden, setReden] = useState(null)
+
+  // Alleen <gym> / Alle gyms (4 dec 2026). Keuze alleen bij 2+ sportscholen.
+  const [gymInfo, setGymInfo] = useState({ gyms: [], actiefId: null })
+  const [gymBereik, setGymBereik] = useState('gym')
+  useEffect(() => {
+    if (!db?.supabase || !client?.id) return
+    haalGyms(db, client.id).then(r => setGymInfo({ gyms: r.gyms || [], actiefId: r.actiefId }), () => null)
+  }, [db, client?.id])
+  const meerGyms = gymInfo.gyms.length >= 2 && !!gymInfo.actiefId
+  const actieveGymNaam = gymInfo.gyms.find(g => g.id === gymInfo.actiefId)?.naam || 'deze gym'
+  const bereikTekst = meerGyms ? (gymBereik === 'gym' ? `alleen ${actieveGymNaam}` : 'alle gyms') : null
+  // Het plan waar de wissel in landt: bij "alleen deze gym" een eigen plan voor die gym.
+  const doelSchema = async () => (meerGyms && gymBereik === 'gym'
+    ? eigenPlanVoorGym(db, client, schema, gymInfo.gyms, gymInfo.actiefId)
+    : schema)
+  // Bij "alle gyms": de plannen van andere gyms met dezelfde oefening op die plek.
+  const andereGymPlannen = async (doel) => (meerGyms && gymBereik === 'alle'
+    ? anderePlannenMetOefening(db, gymInfo.gyms, doel.id, workoutDayKey, exerciseIndex, exercise._originalName || exercise.name)
+    : [])
   useEffect(() => { setVraagOok(false) }, [gekozenAlt])
 
   // alleenDag: de wissel geldt alleen voor deze weekdag, niet voor de andere
@@ -334,16 +355,20 @@ export default function SwapModal({ exercise, exerciseIndex, workoutDayKey, week
       delete updatedExercise._alleenDag
       if (alleenDag && dag) updatedExercise._alleenDag = dag
 
-      // Voor alle keren: eerst dag-wissels van deze oefening weg, anders
-      // wint die op zijn eigen dag nog van de nieuwe keuze.
-      if (!alleenDag && vaker) {
-        await WorkoutServiceNew.removeWeeklyOverride(client.id, schema.id, workoutDayKey, exerciseIndex, db, { alleDagen: true })
+      const doel = await doelSchema()
+      const extra = await andereGymPlannen(doel)
+      for (const plan of [doel, ...extra]) {
+        // Voor alle keren: eerst dag-wissels van deze oefening weg, anders
+        // wint die op zijn eigen dag nog van de nieuwe keuze.
+        if (!alleenDag && vaker) {
+          await WorkoutServiceNew.removeWeeklyOverride(client.id, plan.id, workoutDayKey, exerciseIndex, db, { alleDagen: true })
+        }
+        // Sla op als weekly override — NIET in het schema
+        await WorkoutServiceNew.saveWeeklyOverride(
+          client.id, plan.id, workoutDayKey, exerciseIndex, updatedExercise, db
+        )
       }
-      // Sla op als weekly override — NIET in het schema
-      await WorkoutServiceNew.saveWeeklyOverride(
-        client.id, schema.id, workoutDayKey, exerciseIndex, updatedExercise, db
-      )
-      logPlanWijziging(db, { client, schema, dayKey: workoutDayKey, soort: alleenDag ? 'wissel_dag' : 'wissel_week', oefening: newExercise.name, was: exercise._originalName || exercise.name, reden })
+      logPlanWijziging(db, { client, schema: doel, dayKey: workoutDayKey, soort: alleenDag ? 'wissel_dag' : 'wissel_week', oefening: newExercise.name, was: exercise._originalName || exercise.name, reden, gymBereik: bereikTekst })
 
       const coachId = client?.coach_id || client?.trainer_id
       if (coachId) {
@@ -375,12 +400,15 @@ export default function SwapModal({ exercise, exerciseIndex, workoutDayKey, week
     if (!schema?.id || !workoutDayKey || swapping) return
     // Een standaardplan van de coach is gedeeld; een permanente wissel zou
     // voor iedereen gelden. Dan wordt het een weekwissel voor deze klant.
-    if (schema?.is_template) {
+    // Bij "alleen deze gym" krijgt de gym een eigen kopie; die is geen standaardplan.
+    if (schema?.is_template && !(meerGyms && gymBereik === 'gym')) {
       alert('Dit is een standaardtraining van je coach. De wissel geldt voor deze week.')
       return handleSwap(newExercise)
     }
     setSwapping(true)
     try {
+      const doel = await doelSchema()
+      const extra = await andereGymPlannen(doel)
       const updatedExercise = {
         ...exercise,
         name: newExercise.name,
@@ -402,22 +430,24 @@ export default function SwapModal({ exercise, exerciseIndex, workoutDayKey, week
       }
       delete updatedExercise._alleenDag
       delete updatedExercise._isWeeklyOverride
-      // Schrijf permanent naar schema
-      await db.updateExerciseInSchema(schema.id, workoutDayKey, exerciseIndex, updatedExercise)
-      // Verwijder de weekly overrides van deze oefening, ook die voor één dag
-      await WorkoutServiceNew.removeWeeklyOverride(client.id, schema.id, workoutDayKey, exerciseIndex, db, { alleDagen: true })
+      // Schrijf permanent naar schema (en bij "alle gyms" naar de andere gym-plannen)
+      for (const plan of [doel, ...extra.filter(x => !x.is_template)]) {
+        await db.updateExerciseInSchema(plan.id, workoutDayKey, exerciseIndex, updatedExercise)
+        // Verwijder de weekly overrides van deze oefening, ook die voor één dag
+        await WorkoutServiceNew.removeWeeklyOverride(client.id, plan.id, workoutDayKey, exerciseIndex, db, { alleDagen: true })
+      }
       // Ook in de andere gekozen trainingen. Na elkaar: updateExerciseInSchema
       // leest en schrijft telkens het hele schema.
       for (const a of doelen) {
-        await db.updateExerciseInSchema(schema.id, a.dk, a.i, {
+        await db.updateExerciseInSchema(doel.id, a.dk, a.i, {
           ...bouwVervanger(a.ex, newExercise),
           _originalName: a.ex._originalName || a.ex.name,
           _swappedAt: new Date().toISOString(),
           _doorKlant: true,
         })
-        await WorkoutServiceNew.removeWeeklyOverride(client.id, schema.id, a.dk, a.i, db, { alleDagen: true })
+        await WorkoutServiceNew.removeWeeklyOverride(client.id, doel.id, a.dk, a.i, db, { alleDagen: true })
       }
-      logPlanWijziging(db, { client, schema, dayKey: workoutDayKey, soort: 'wissel_permanent', oefening: newExercise.name, was: exercise.name, reden })
+      logPlanWijziging(db, { client, schema: doel, dayKey: workoutDayKey, soort: 'wissel_permanent', oefening: newExercise.name, was: exercise.name, reden, gymBereik: bereikTekst })
 
       const coachId = client?.coach_id || client?.trainer_id
       if (coachId) {
@@ -534,6 +564,17 @@ export default function SwapModal({ exercise, exerciseIndex, workoutDayKey, week
                     <button key={r} type="button" onClick={() => setReden(r)} aria-pressed={reden === r} style={blokPil(reden === r)}>{r}</button>
                   ))}
                 </div>
+                {meerGyms && (
+                  <div style={{ display: 'flex', gap: 6, justifyContent: 'center' }}>
+                    {[['gym', `Alleen ${actieveGymNaam}`], ['alle', 'Alle gyms']].map(([id, label]) => (
+                      <button key={id} type="button" onClick={() => setGymBereik(id)} aria-pressed={gymBereik === id} style={{
+                        ...blokPil(gymBereik === id),
+                        ...(gymBereik === id ? { background: '#10b981', color: '#fff' } : {}),
+                        maxWidth: 200, overflow: 'hidden', textOverflow: 'ellipsis',
+                      }}>{label}</button>
+                    ))}
+                  </div>
+                )}
                 {vaker && <div style={{ ...kopje, textAlign: 'center' }}>Elke keer · {alleDagenLabel}</div>}
                 <div style={{ display: 'flex', gap: space[2], opacity: reden ? 1 : 0.4 }}>
                   <button disabled={swapping || !reden} onClick={() => handleSwap(gekozenAlt)} style={knop(true)}>Alleen nu</button>

@@ -4,7 +4,7 @@ import { useState, useEffect, useRef, Suspense } from 'react'
 import lazy from '../../../../../lazyMetHerlaad'
 import { vanKg, naarKg, eenheidLabel, haalGyms } from '../../../gym/GymService'
 import { createPortal } from '../../../../../client/paginaPortal'
-import { X, Plus, Check, MoreVertical, MessageSquare, History, Play, Timer, Minimize2, Maximize2, TrendingUp, Gauge, Zap, ArrowDown, Pencil, Trash2 } from 'lucide-react'
+import { X, Plus, Check, MoreVertical, MessageSquare, History, Play, Timer, Minimize2, Maximize2, TrendingUp, Gauge, Zap, ArrowDown, Pencil, Trash2, ChevronDown } from 'lucide-react'
 import ExerciseHistory from './ExerciseHistory'
 // Grafiek (recharts, ~300 KB) pas laden als het logscherm opengaat, niet
 // met de hele workoutpagina mee.
@@ -15,7 +15,7 @@ import BladModal from './BladModal'
 import RustTimer from './RustTimer'
 import { RustKlokPil } from './RustKlokBalk'
 import { useRustKlokLoopt, startRustKlok, stopRustKlok } from '../rustKlok'
-import { rusttijdVoor, timerStaatAan, bewaarTimerAan } from '../rusttijd'
+import { rusttijdVoor, timerStaatAan, bewaarTimerAan, bewaarRusttijd } from '../rusttijd'
 import ExerciseService from '../../../../../services/ExerciseService'
 import OpwarmPoort from './OpwarmPoort'
 // Bouwfase-tracking (9 nov 2026): feedback per oefening en herstelvraag, alleen
@@ -668,6 +668,7 @@ export default function ExerciseLogModal({ db, client, exercise, onClose, onSets
   // De rusttijd komt uit het schema van de coach (het veld `rust` bij de
   // oefening), tenzij de klant hem zelf heeft aangepast. Per oefening, dus
   // opnieuw bepalen als je naar een andere oefening gaat.
+  const [, setRustVersie] = useState(0)   // her-render na zelf instellen (rusttijd staat in localStorage)
   const rusttijd = rusttijdVoor(exercise)
 
   useEffect(() => { loadExistingLogs(); laadEerdereNotities() }, [])
@@ -1637,6 +1638,37 @@ export default function ExerciseLogModal({ db, client, exercise, onClose, onSets
                   </span>
                 </button>
               </div>
+            )}
+
+            {/* Rusttijd vooraf kiezen (4 dec 2026, app-issues 46ec5b79/dda813b9): kon
+                alleen tijdens het rusten met − en +, dat vonden klanten niet. Geldt
+                voor deze oefening en blijft staan, net als − en +. */}
+            {!rust && rustTimerAan && (
+              <label style={{
+                display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8,
+                padding: isMobile ? '0 1rem 0.6rem' : '0 1.25rem 0.7rem',
+                fontSize: '0.88rem', fontWeight: 900, color: '#fff', cursor: 'pointer',
+              }}>
+                <Timer size={16} strokeWidth={2.6} />
+                Rust
+                <span style={{ position: 'relative', display: 'inline-flex', alignItems: 'center', gap: 4, padding: '0.35rem 0.7rem', border: '1px solid rgba(255,255,255,0.25)', borderRadius: 10 }}>
+                  {Math.floor(rusttijd.sec / 60)}:{String(rusttijd.sec % 60).padStart(2, '0')}
+                  <ChevronDown size={15} strokeWidth={2.8} />
+                  <select
+                    aria-label="Rusttijd voor deze oefening"
+                    value={rusttijd.sec}
+                    onChange={(e) => { bewaarRusttijd(exercise.name, Number(e.target.value)); setRustVersie(v => v + 1) }}
+                    style={{ position: 'absolute', inset: 0, opacity: 0, width: '100%', cursor: 'pointer', fontSize: 16 }}
+                  >
+                    {[...new Set([30, 45, 60, 75, 90, 105, 120, 150, 180, 210, 240, 300, rusttijd.sec])].sort((a, b) => a - b).map(sec => (
+                      <option key={sec} value={sec}>{Math.floor(sec / 60)}:{String(sec % 60).padStart(2, '0')}</option>
+                    ))}
+                  </select>
+                </span>
+                <span style={{ fontSize: '0.78rem', fontWeight: 800, color: 'rgba(255,255,255,0.55)' }}>
+                  {rusttijd.bron === 'eigen' ? 'door jou ingesteld' : rusttijd.bron === 'coach' ? 'uit je schema' : 'standaard'}
+                </span>
+              </label>
             )}
 
             {/* Notitie en historie hier, waar de vorige sessie stond: het zijn

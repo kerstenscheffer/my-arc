@@ -24,8 +24,16 @@ export const vanKg = (kilo, eenheid) => {
 
 export const eenheidLabel = (eenheid) => (eenheid === 'lb' ? 'lb' : 'kg')
 
+const vandaagIso = () => {
+  const nu = new Date()
+  return `${nu.getFullYear()}-${String(nu.getMonth() + 1).padStart(2, '0')}-${String(nu.getDate()).padStart(2, '0')}`
+}
+
+// Primaire sportschool (4 dec 2026, primaire-gym.sql): elke nieuwe dag start
+// de training hierop. `terugNaarPrimair` = de actieve is een andere en is niet
+// vandaag gekozen; GymKiezer zet hem dan terug.
 export async function haalGyms(db, clientId) {
-  if (!db?.supabase || !clientId) return { gyms: [], actiefId: null }
+  if (!db?.supabase || !clientId) return { gyms: [], actiefId: null, primairId: null, terugNaarPrimair: false }
   const [gymRes, klantRes] = await Promise.all([
     db.supabase.from('client_gyms')
       // schema_id: het plan dat bij deze sportschool hoort (gym-plan.sql).
@@ -34,7 +42,7 @@ export async function haalGyms(db, clientId) {
       .order('naam', { ascending: true })
       .then(r => r, e => ({ data: [], error: e })),
     db.supabase.from('clients')
-      .select('actieve_gym_id')
+      .select('actieve_gym_id, primaire_gym_id, actieve_gym_gekozen_op')
       .eq('id', clientId)
       .maybeSingle()
       .then(r => r, e => ({ data: null, error: e })),
@@ -43,29 +51,39 @@ export async function haalGyms(db, clientId) {
   const opgeslagen = klantRes?.data?.actieve_gym_id || null
   // Is de opgeslagen sportschool verwijderd, dan valt hij terug op de eerste.
   const actiefId = gyms.some(g => g.id === opgeslagen) ? opgeslagen : (gyms[0]?.id || null)
-  return { gyms, actiefId }
+  const primairId = gyms.some(g => g.id === klantRes?.data?.primaire_gym_id) ? klantRes.data.primaire_gym_id : null
+  const gekozenOp = klantRes?.data?.actieve_gym_gekozen_op || null
+  const terugNaarPrimair = !!primairId && primairId !== actiefId && gekozenOp !== vandaagIso()
+  return { gyms, actiefId, primairId, terugNaarPrimair }
 }
 
 // Heeft de sportschool een eigen plan, dan wisselt de database het actieve
 // plan mee (trigger trg_gym_wissel_plan). `planGewisseld` zegt of dat gebeurde,
 // zodat het scherm het nieuwe plan kan ophalen.
-export async function kiesGym(db, clientId, gymId) {
+export async function zetPrimaireGym(db, clientId, gymId) {
+  const { error } = await db.supabase.from('clients').update({ primaire_gym_id: gymId }).eq('id', clientId)
+  return { error: error?.message || null }
+}
+
+// `{ verhuisVandaag: false }`: alleen de actieve zetten, de training van
+// vandaag laten staan (gebruikt bij het automatisch terugzetten naar de primaire).
+export async function kiesGym(db, clientId, gymId, { verhuisVandaag = true } = {}) {
   const { data: voor } = await db.supabase.from('clients').select('assigned_schema_id').eq('id', clientId).maybeSingle()
     .then(r => r, () => ({ data: null }))
   const { data: na, error } = await db.supabase
-    .from('clients').update({ actieve_gym_id: gymId }).eq('id', clientId).select('assigned_schema_id').maybeSingle()
+    .from('clients').update({ actieve_gym_id: gymId, actieve_gym_gekozen_op: vandaagIso() }).eq('id', clientId).select('assigned_schema_id').maybeSingle()
   if (error) return { error: error.message }
   const planGewisseld = !!na && !!voor && na.assigned_schema_id !== voor.assigned_schema_id
 
   // Wissel je halverwege de dag, dan hoort de training van vandaag mee te
   // verhuizen. De sessie wordt bij de eerste set aangemaakt en draagt dan nog
   // de vorige sportschool.
-  const nu = new Date()
-  const vandaag = `${nu.getFullYear()}-${String(nu.getMonth() + 1).padStart(2, '0')}-${String(nu.getDate()).padStart(2, '0')}`
-  await db.supabase.from('workout_sessions')
-    .update({ gym_id: gymId })
-    .eq('client_id', clientId)
-    .eq('workout_date', vandaag)
+  if (verhuisVandaag) {
+    await db.supabase.from('workout_sessions')
+      .update({ gym_id: gymId })
+      .eq('client_id', clientId)
+      .eq('workout_date', vandaagIso())
+  }
   return { error: null, planGewisseld }
 }
 

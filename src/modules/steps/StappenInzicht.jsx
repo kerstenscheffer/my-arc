@@ -15,6 +15,24 @@ import { X, ChevronLeft, ChevronRight, ChevronDown, Pencil, Lightbulb, Footprint
 import { vandaagIso } from './StappenService'
 import { isGekoppeld, ontkoppel } from './telefoonStappen'
 import { stappenTips, ALGEMENE_STAPPEN_TIPS } from './stappenTips'
+import { Capacitor } from '@capacitor/core'
+
+// Horloge-uitleg (4 dec 2026, app-issues Garmin/Apple Watch): MY ARC leest
+// alleen Apple Gezondheid / Health Connect. Een horloge telt pas mee als zijn
+// eigen app daarheen schrijft; dat zet de klant één keer aan.
+const HORLOGE_STAPPEN = Capacitor.getPlatform() === 'android'
+  ? [
+      'Apple Watch werkt niet op Android. Voor alle andere horloges:',
+      'Garmin: open Garmin Connect → Meer → Instellingen → Verbonden apps → Health Connect → zet Stappen en Slaap aan.',
+      'Fitbit, Samsung, Polar, Coros: zet in de app van je horloge Health Connect aan.',
+      'Daarna telt MY ARC de stappen van je horloge mee.',
+    ]
+  : [
+      'Apple Watch: werkt vanzelf, je stappen staan al in Gezondheid.',
+      'Garmin: open Garmin Connect → Meer → Instellingen → Verbonden apps → Apple Gezondheid → zet Stappen en Slaap aan.',
+      'Fitbit, Polar, Coros: zet in de app van je horloge Apple Gezondheid aan.',
+      'Daarna telt MY ARC de stappen van je horloge mee, ook als je telefoon minder telt.',
+    ]
 
 const WEKEN = 8
 const BALK = 92 // px, hoogste staaf
@@ -60,6 +78,7 @@ export default function StappenInzicht({ db, client, doel, isMobile, bron, onKop
   const [meerTips, setMeerTips] = useState(false)
   const [alleTips, setAlleTips] = useState(false)
   const [koppelen, setKoppelen] = useState(false)
+  const [horlogeOpen, setHorlogeOpen] = useState(false)
   const [gekoppeld, setGekoppeld] = useState(() => isGekoppeld())
 
   useEffect(() => {
@@ -368,6 +387,25 @@ export default function StappenInzicht({ db, client, doel, isMobile, bron, onKop
               >
                 Loskoppelen · ik vul mijn stappen zelf in
               </button>
+            )}
+            {bron && (
+              <div style={{ marginTop: 10 }}>
+                <button onClick={() => setHorlogeOpen(o => !o)} style={{
+                  width: '100%', minHeight: 44, display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+                  background: 'transparent', border: 'none', padding: '0 2px', color: '#fff', fontSize: '0.9rem', fontWeight: 900,
+                  fontFamily: 'inherit', cursor: 'pointer', touchAction: 'manipulation',
+                }}>
+                  Draag je een horloge? (Garmin, Apple Watch)
+                  <ChevronDown size={18} strokeWidth={2.8} style={{ transform: horlogeOpen ? 'rotate(180deg)' : 'none', transition: 'transform 0.15s' }} />
+                </button>
+                {horlogeOpen && (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8, padding: '4px 2px 6px' }}>
+                    {HORLOGE_STAPPEN.map((t, i) => (
+                      <div key={i} style={{ fontSize: '0.88rem', fontWeight: 800, color: '#fff', lineHeight: 1.4 }}>{t}</div>
+                    ))}
+                  </div>
+                )}
+              </div>
             )}
           </>
         )}
