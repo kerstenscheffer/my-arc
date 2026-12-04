@@ -60,6 +60,7 @@ const DOELEN = [
 const DOEL_LABEL = Object.fromEntries(DOELEN.filter(d => d.id).map(d => [d.id, d.label]))
 import DMConversationModal from "../../../dm-conversation/components/DMConversationModal"
 import LeadDetailModalV2 from "./LeadDetailModalV2"
+import { opvolgStatus } from "./opvolgen"
 
 // ============================================
 // DM-RUN (Nieuwe volgers kolom)
@@ -241,6 +242,8 @@ export default function KanbanCard({
   const [opgevolgdOp, setOpgevolgdOp] = useState(lead.last_followup_sent_at || null)
   useEffect(() => { setOpgevolgdOp(lead.last_followup_sent_at || null) }, [lead.last_followup_sent_at])
   const vandaagOpgevolgd = !!opgevolgdOp && new Date(opgevolgdOp).toDateString() === new Date().toDateString()
+  // Gouden bolletje: deze lead moet vandaag opgevolgd worden (opvolgen.js).
+  const opvolg = vandaagOpgevolgd ? null : opvolgStatus(lead, sectionTitle)
   const [updatingContacted, setUpdatingContacted] = useState(false)
   // DM-Run status (alleen relevant in de "Nieuwe volgers"-kolom). Bron van
   // waarheid = lead.last_contacted_at; lokaal voor optimistische feedback.
@@ -565,7 +568,7 @@ export default function KanbanCard({
     try {
       const patch = { followup_count: newCount }
       const vorigeStempel = opgevolgdOp
-      if (delta > 0) { patch.last_followup_sent_at = new Date().toISOString(); setOpgevolgdOp(patch.last_followup_sent_at) }
+      if (delta > 0) { patch.last_followup_sent_at = new Date().toISOString(); patch.last_touched = patch.last_followup_sent_at; setOpgevolgdOp(patch.last_followup_sent_at) }
       try { await onEdit(patch) } catch (err) { setOpgevolgdOp(vorigeStempel); throw err }
     } catch (error) {
       setFollowupCount(followupCount)
@@ -658,6 +661,14 @@ export default function KanbanCard({
           {/* Contacted-today checkbox verwijderd — functie wordt niet meer
               gebruikt (op verzoek). */}
 
+          {/* Gouden bolletje = vandaag opvolgen. */}
+          {opvolg && (
+            <span
+              title={`Opvolgen: ${opvolg.dagenStil} dagen stil`}
+              style={{ width: 9, height: 9, borderRadius: '50%', background: '#FFD700', boxShadow: '0 0 6px rgba(255,215,0,0.6)', flexShrink: 0 }}
+            />
+          )}
+
           {/* Name — click to copy to clipboard. Stops propagation so the
               card-click (open detail modal) doesn't fire. */}
           <span
@@ -724,12 +735,15 @@ export default function KanbanCard({
               data-no-click
               onClick={(e) => {
                 e.stopPropagation()
-                const groet = instaGroet(lead)
-                copyToClipboardSync(groet)
-                try { navigator.clipboard?.writeText(groet)?.catch(() => {}) } catch { /* klembord niet beschikbaar */ }
+                // Moet hij opgevolgd worden, dan het opvolgbericht en telt de
+                // tik als opvolging (+1); anders gewoon de groet.
+                const tekst = opvolg ? opvolg.bericht : instaGroet(lead)
+                copyToClipboardSync(tekst)
+                try { navigator.clipboard?.writeText(tekst)?.catch(() => {}) } catch { /* klembord niet beschikbaar */ }
                 openInstaProfiel(instaHandle(lead))
+                if (opvolg) handleFollowupChange(1, e)
               }}
-              title={`Groet kopiëren + @${instaHandle(lead)} openen`}
+              title={opvolg ? `Opvolgbericht kopiëren + @${instaHandle(lead)} openen (telt als opvolging)` : `Groet kopiëren + @${instaHandle(lead)} openen`}
               style={{
                 flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center',
                 width: isMobile ? 28 : 24, height: isMobile ? 28 : 24, padding: 0,

@@ -35,7 +35,9 @@ const minIdx = args.indexOf('--min')
 // eerst). Native plugins zijn sinds 15 okt niet veranderd. Komt er een nieuwe
 // plugin bij: --min op de winkelversie die hem heeft.
 const minNative = minIdx >= 0 ? args[minIdx + 1] : '1.6'
-const notitie = args.filter((a, i) => i !== minIdx && i !== minIdx + 1).join(' ') || null
+// Zonder --min is minIdx -1; dan viel het eerste woord (index 0) weg en bleef
+// de notitie altijd leeg (4 dec 2026).
+const notitie = args.filter((a, i) => minIdx < 0 || (i !== minIdx && i !== minIdx + 1)).join(' ') || null
 
 const versie = new Date().toISOString().replace(/\D/g, '').slice(0, 12)
 console.log(`Bouwen ${versie} …`)

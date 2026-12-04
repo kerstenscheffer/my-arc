@@ -32,6 +32,7 @@ import DMBibleModal from '../DMBibleModal'
 import StartCampaignModal from '../StartCampaignModal'
 import WeekStatsModal from '../WeekStatsModal'
 import ContentChecklist from '../ContentChecklist'
+import { opvolgStatus } from './opvolgen'
 
 // Ads-overzicht (challenge-advertenties per hook) klapt open tussen de
 // zoekbalk en de secties. Lazy: pas laden als je op Ads klikt.
@@ -239,6 +240,8 @@ export default function KanbanBoard({
   // waar al een call is voorgesteld. (Verving de drie losse knoppen hot/warm/
   // call-voorgesteld.)
   const [globalPriorityOnly, setGlobalPriorityOnly] = useState(false)
+  // Alleen leads met een gouden bolletje tonen (vandaag opvolgen, opvolgen.js).
+  const [alleenOpvolgen, setAlleenOpvolgen] = useState(false)
   const [callProposedLeadIds, setCallProposedLeadIds] = useState(() => new Set())
   // Lopende outreach-campagne (DM-run) — als gezet krijgt elke card een
   // campagne-DM-knop. Los van de auto-attributie-`activeCampaign`-prop hierboven.
@@ -266,6 +269,7 @@ export default function KanbanBoard({
   }, [globalPriorityOnly, coachId, leadService])
 
   const sectionPassesFilter = (lead, filter, section = null) => {
+    if (alleenOpvolgen && !opvolgStatus(lead, section?.title)) return false
     // Globale prioriteit-override — één gate die hot, warm én call-voorgesteld
     // combineert: de lead passeert als hij hot OF warm is, OF een call
     // voorgesteld heeft gekregen. Call-voorgesteld = staat NU in de "Call
@@ -2192,6 +2196,29 @@ export default function KanbanBoard({
 
             {/* Overkoepelende filter voor het HELE bord — Type, Temperatuur,
                 Opvolg-aantal en Sortering, in alle secties tegelijk. */}
+            {/* Opvolg-teller: hoeveel gouden bolletjes er vandaag staan. Tik =
+                alleen die leads tonen; opgevolgd = weg uit de lijst. */}
+            {(() => {
+              const aantal = sections.reduce((n, sec) => n + (sec.leads || []).filter(l => opvolgStatus(l, sec.title)).length, 0)
+              if (!aantal && !alleenOpvolgen) return null
+              return (
+                <button
+                  onClick={() => setAlleenOpvolgen(v => !v)}
+                  title={alleenOpvolgen ? 'Toon weer alle leads' : 'Toon alleen wie je vandaag moet opvolgen'}
+                  style={{
+                    flexShrink: 0, alignSelf: 'stretch', display: 'flex', alignItems: 'center', gap: 6,
+                    padding: '0 0.7rem',
+                    background: alleenOpvolgen ? 'rgba(255,215,0,0.16)' : 'transparent',
+                    border: 'none', borderLeft: '1px solid rgba(255,255,255,0.1)',
+                    color: '#fff', fontSize: '0.8rem', fontWeight: 800, whiteSpace: 'nowrap',
+                    cursor: 'pointer', touchAction: 'manipulation', WebkitTapHighlightColor: 'transparent',
+                  }}
+                >
+                  <span style={{ width: 9, height: 9, borderRadius: '50%', background: '#FFD700', boxShadow: '0 0 6px rgba(255,215,0,0.6)' }} />
+                  {aantal} opvolgen
+                </button>
+              )
+            })()}
             {(() => {
               const counts = [...new Set(sections.flatMap(s => (s.leads || []).map(l => Number(l.followup_count) || 0)))].sort((a, b) => a - b)
               const hasFilter = boardFilter.sort !== 'default' || boardFilter.types.size > 0 || boardFilter.temps.size > 0 || boardFilter.followups.size > 0 || boardFilter.genders.size > 0
