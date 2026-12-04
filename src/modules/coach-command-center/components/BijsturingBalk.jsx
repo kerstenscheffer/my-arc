@@ -98,10 +98,11 @@ export default function BijsturingBalk({ client, db, coachId }) {
   const volgendeStatus = () => setStatus(s => STATUSSEN[(STATUSSEN.indexOf(s) + 1) % STATUSSEN.length])
 
   return (
-    <div style={{ position: 'relative', flex: '1 1 260px', maxWidth: 520, minWidth: 0 }}>
+    <div style={{ position: 'relative', flex: '1 1 360px', maxWidth: 820, minWidth: 0 }}>
+      {/* Zonder vak eromheen (4 dec 2026, Kersten): alleen een dunne lijn als hij open is. */}
       <div style={{
-        display: 'flex', alignItems: 'center', gap: 8, height: 40, padding: '0 6px 0 10px', borderRadius: 12,
-        background: 'rgba(255,255,255,0.05)', border: `1px solid ${open ? `${kleur}99` : 'rgba(255,255,255,0.12)'}`,
+        display: 'flex', alignItems: 'center', gap: 6, height: 34, padding: '0 4px 0 2px',
+        background: 'transparent', borderBottom: `1px solid ${open ? `${kleur}99` : 'transparent'}`,
       }}>
         {/* Hoe het gaat: tik = volgende kleur. */}
         <button type="button" onMouseDown={e => e.preventDefault()} onClick={volgendeStatus}
@@ -112,7 +113,7 @@ export default function BijsturingBalk({ client, db, coachId }) {
         {punt && (
           <button type="button" onMouseDown={e => e.preventDefault()} onClick={() => { setPunt(''); invoer.current?.focus() }}
             aria-label={`${punt} weghalen`}
-            style={{ flexShrink: 0, maxWidth: '45%', display: 'flex', alignItems: 'center', gap: 4, padding: 0, border: 'none', background: 'none', color: '#fff', fontFamily: 'inherit', fontSize: '0.85rem', fontWeight: 900, cursor: 'pointer' }}>
+            style={{ flexShrink: 0, maxWidth: '45%', display: 'flex', alignItems: 'center', gap: 4, padding: 0, border: 'none', background: 'none', color: '#fff', fontFamily: 'inherit', fontSize: '0.76rem', fontWeight: 900, cursor: 'pointer' }}>
             <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{punt}</span>
             <X size={13} strokeWidth={3} color={kleur} style={{ flexShrink: 0 }} />
             <span style={{ color: 'rgba(255,255,255,0.6)' }}>→</span>
@@ -129,7 +130,7 @@ export default function BijsturingBalk({ client, db, coachId }) {
           }}
           placeholder={klaar ? 'Opgeslagen ✓' : punt ? 'Bijsturing: kies of typ' : (laatsteTekst || 'Laatste punt: kies of typ')}
           aria-label={punt ? 'Bijsturing' : 'Laatste punt'}
-          style={{ flex: 1, minWidth: 0, height: 38, background: 'none', border: 'none', outline: 'none', padding: 0, color: '#fff', fontFamily: 'inherit', fontSize: '0.85rem', fontWeight: 800 }} />
+          style={{ flex: 1, minWidth: 0, height: 38, background: 'none', border: 'none', outline: 'none', padding: 0, color: '#fff', fontFamily: 'inherit', fontSize: '0.76rem', fontWeight: 800 }} />
         {punt && (
           <button type="button" onMouseDown={e => e.preventDefault()} onClick={() => opslaan(tekst.trim())} disabled={bezig}
             title="Opslaan" aria-label="Bijsturing opslaan"

@@ -2,7 +2,7 @@
 // ClientInsightModal.jsx - v8.3
 // + onOpenMealPanel prop toegevoegd voor Meal Plan SOP widget
 import React, { useState, useRef, useEffect } from 'react'
-import { X, Scale, Dumbbell, UtensilsCrossed, ChevronLeft, ChevronRight, ChevronDown, TrendingUp, User, BookOpen, ClipboardCheck, Bell, Download, ExternalLink, CalendarDays, Circle, CheckCircle2, Eye } from 'lucide-react'
+import { X, Scale, Dumbbell, UtensilsCrossed, ChevronLeft, ChevronRight, ChevronDown, TrendingUp, User, BookOpen, ClipboardCheck, Bell, Download, ExternalLink, CalendarDays, Circle, CheckCircle2, Eye, MessageCircle } from 'lucide-react'
 import { openCoachInzicht } from '../../../lib/huidigePagina'
 import WeightColumn from './insight/WeightColumn'
 import WorkoutColumn from './insight/WorkoutColumn'
@@ -402,7 +402,7 @@ export default function ClientInsightModal({ isOpen, onClose, client, isMobile, 
                       tooltip. Aan = wit op een licht vlak, uit = gedimd. */}
                   {/* De wekenstrook van Gewicht, met de knop naar het venster
                       (gevuld vanuit WeightColumn, zie het venster onderaan). */}
-                  <div ref={setGewichtSlot} style={{ flex: '0 1 460px', minWidth: 0 }} />
+                  <div ref={setGewichtSlot} style={{ flex: '0 1 300px', minWidth: 0 }} />
                   <div style={{ display: 'flex', alignItems: 'center', gap: 2, flexShrink: 0 }}>
                     {/* Logboek, Gewicht, Training en Voeding staan vast op de pagina en
                         hebben geen schakelaar meer; wat overblijft opent een venster. */}
@@ -440,14 +440,30 @@ export default function ClientInsightModal({ isOpen, onClose, client, isMobile, 
                   </div>
 
                   {/* Bijsturing deze week: punt → bijsturing, wordt het label op de klantkaart. */}
-                  <div style={{ flex: 1, minWidth: 0, display: 'flex', justifyContent: 'center', padding: '0 12px' }}>
+                  <div style={{ flex: 1, minWidth: 0, display: 'flex', justifyContent: 'center', padding: '0 6px' }}>
                     <BijsturingBalk client={effectiveClient} db={db} coachId={coachId} />
                   </div>
 
                   {/* Looptijd: lijn altijd zichtbaar, knoppen in een dropdown. */}
                   <div style={{ position: 'relative', flexShrink: 0, display: 'flex', flexDirection: 'column', alignItems: 'flex-start' }}>
                     {/* Volgende call boven de trajectlijn (4 dec 2026) */}
-                    <VolgendeCallBalk client={effectiveClient} />
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+                      <VolgendeCallBalk client={effectiveClient} />
+                      {/* Laatste contact, met icoon, op de regel van de volgende call (4 dec 2026). */}
+                      {dagCheck && (() => {
+                        const d = dagCheck.dagenGeleden
+                        const tekst = dagCheck.gehad ? 'vandaag'
+                          : !dagCheck.laatste ? 'geen contact'
+                          : d === 1 ? 'gisteren'
+                          : new Date(`${dagCheck.laatste}T00:00:00`).toLocaleDateString('nl-NL', { weekday: 'short', day: 'numeric', month: 'short' })
+                        return (
+                          <span title={dagCheck.laatste || dagCheck.gehad ? 'Laatste contactmoment' : 'In de laatste twee weken niet afgevinkt'}
+                            style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: '0.72rem', fontWeight: 900, whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums', color: dagCheck.gehad ? '#10b981' : (!dagCheck.laatste || d >= 3) ? '#f59e0b' : '#fff' }}>
+                            <MessageCircle size={12} strokeWidth={2.8} style={{ flexShrink: 0 }} />{tekst}{!dagCheck.gehad && d >= 2 ? ` · ${d}d` : ''}
+                          </span>
+                        )
+                      })()}
+                    </div>
                     <div style={{ marginTop: -7 }}>
                       <LooptijdKort client={effectiveClient} open={looptijdOpen} onClick={() => setLooptijdOpen(v => !v)} />
                     </div>
@@ -479,20 +495,6 @@ export default function ClientInsightModal({ isOpen, onClose, client, isMobile, 
 
                   {/* Doorstap, agenda, voedingsplan, logboek en notificatie stonden hier ook (17 nov 2026,
                       Kersten: weg uit de kop op de computer). Op de telefoon staan ze er nog. */}
-                  {/* Laatste contactmoment: de laatste dag waarop het rondje is aangevinkt. */}
-                  {dagCheck && (() => {
-                    const d = dagCheck.dagenGeleden
-                    const tekst = dagCheck.gehad ? 'vandaag'
-                      : !dagCheck.laatste ? 'geen contact'
-                      : d === 1 ? 'gisteren'
-                      : new Date(`${dagCheck.laatste}T00:00:00`).toLocaleDateString('nl-NL', { weekday: 'short', day: 'numeric', month: 'short' })
-                    return (
-                      <span title={dagCheck.laatste || dagCheck.gehad ? 'Laatste contactmoment' : 'In de laatste twee weken niet afgevinkt'}
-                        style={{ fontSize: '0.72rem', fontWeight: 900, whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums', color: dagCheck.gehad ? '#10b981' : (!dagCheck.laatste || d >= 3) ? '#f59e0b' : '#fff' }}>
-                        {tekst}{!dagCheck.gehad && d >= 2 ? ` · ${d}d` : ''}
-                      </span>
-                    )
-                  })()}
                   {dagCheck && (
                     <button onClick={dagCheck.onWissel} disabled={dagCheck.bezig}
                       title={dagCheck.gehad ? 'Vandaag afgevinkt — klik om terug te draaien' : 'Vandaag afvinken'}
