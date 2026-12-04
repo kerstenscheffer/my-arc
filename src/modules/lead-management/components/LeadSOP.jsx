@@ -7,7 +7,7 @@
 // (get_sop_dagstats, zie lead-sop-dag.sql en sopDag.js).
 // Vervangt de vaste SOP_STEPS uit DailyStatsBar.
 // Desktop: als kolom rechts naast de kanban-kolommen, in dezelfde stijl
-// (`kolom`). Telefoon: als venster.
+// (`kolom`). Telefoon: dezelfde kolom (met dagen en cijfers) in een venster van onderen.
 
 import { useEffect, useRef, useState } from 'react'
 import { Check, Pencil, Plus, Trash2, Loader2, X, ListChecks, ChevronLeft, ChevronRight } from 'lucide-react'
@@ -122,7 +122,7 @@ export default function LeadSOP({ supabase, isMobile, onClose, kolom = false }) 
   const klaar = regels ? regels.filter(r => af.has(r)).length : 0
   const tekst = { fontSize: isMobile ? '1.02rem' : '1rem', fontWeight: 800, color: '#fff', lineHeight: 1.4 }
 
-  if (kolom) {
+  if (kolom || isMobile) {
     const KLEUR = GROEN
     const kopKnop = {
       width: 24, height: 24, padding: 0, flexShrink: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
@@ -133,10 +133,10 @@ export default function LeadSOP({ supabase, isMobile, onClose, kolom = false }) 
       background: '#141414', border: '1px solid rgba(255,255,255,0.08)', borderLeft: `3px solid ${aan ? KLEUR : 'rgba(255,255,255,0.35)'}`,
       borderRadius: 14, boxSizing: 'border-box', width: '100%',
     })
-    return (
+    const kolomBlok = (
       <div style={{
-        width: 320, flexShrink: 0, maxHeight: 'max(480px, calc(100vh - 230px))', background: '#0a0a0a',
-        border: '1px solid rgba(255,255,255,0.06)', borderRadius: 12, display: 'flex', flexDirection: 'column', overflow: 'hidden',
+        width: kolom ? 320 : '100%', flexShrink: 0, maxHeight: kolom ? 'max(480px, calc(100vh - 230px))' : '88vh', background: '#0a0a0a',
+        border: kolom ? '1px solid rgba(255,255,255,0.06)' : 'none', borderRadius: kolom ? 12 : 0, display: 'flex', flexDirection: 'column', overflow: 'hidden',
       }}>
         {/* Kop zoals een sectie: stip, naam, teller, knoppen. */}
         <div style={{ padding: '0.5rem 0.75rem', display: 'flex', alignItems: 'center', gap: '0.375rem', flexShrink: 0 }}>
@@ -242,6 +242,8 @@ export default function LeadSOP({ supabase, isMobile, onClose, kolom = false }) 
         )}
       </div>
     )
+    if (kolom) return kolomBlok
+    return <Venster isMobile onClose={bewerk ? undefined : onClose} maxWidth={560}>{kolomBlok}</Venster>
   }
 
   const inhoud = (

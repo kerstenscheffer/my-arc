@@ -201,6 +201,41 @@ export default function PeriodStatsBar({
   const pill = (active) => ({ flexShrink: 0, minHeight: 32, padding: '0 0.7rem', borderRadius: 9, cursor: 'pointer', fontSize: '0.72rem', fontWeight: 800, display: 'inline-flex', alignItems: 'center', gap: 5, touchAction: 'manipulation', WebkitTapHighlightColor: 'transparent', background: active ? 'rgba(255,215,0,0.16)' : 'rgba(255,255,255,0.04)', border: `1px solid ${active ? 'rgba(255,215,0,0.45)' : 'rgba(255,255,255,0.08)'}`, color: active ? GOLD : 'rgba(255,255,255,0.62)' })
   const dateInput = { background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,215,0,0.3)', borderRadius: 6, color: '#fff', fontSize: '0.8rem', fontWeight: 700, padding: '0.35rem 0.5rem', fontFamily: 'inherit', outline: 'none', colorScheme: 'dark' }
 
+  // Periode met pijltjes: desktop vooraan in de stats-rij, telefoon op een eigen rij erboven.
+  const periodeKnop = periodeInRij && (() => {
+          const pijl = (uit) => ({
+            width: 36, height: 36, flexShrink: 0, padding: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
+            background: 'transparent', border: 'none', color: uit ? 'rgba(255,255,255,0.2)' : '#fff',
+            cursor: uit ? 'default' : 'pointer', touchAction: 'manipulation', WebkitTapHighlightColor: 'transparent',
+          })
+          const kanPijl = period !== 'custom' && !!onStap
+          const volgendeUit = !kanPijl || stap >= 0
+          return (
+            <div style={{
+              flexShrink: 0, display: 'inline-flex', alignItems: 'center',
+            }}>
+              <button type="button" onClick={() => kanPijl && onStap(stap - 1)} disabled={!kanPijl} aria-label="Vorige periode" title="Vorige" style={pijl(!kanPijl)}>
+                <ChevronLeft size={22} strokeWidth={2.8} />
+              </button>
+              <div style={{ position: 'relative', display: 'inline-flex', alignItems: 'center', alignSelf: 'stretch', padding: '0 0.3rem' }}>
+                <CalendarCheck size={19} color="rgba(255,255,255,0.6)" style={{ flexShrink: 0, marginRight: 7 }} />
+                <span style={{ fontSize: '1.15rem', fontWeight: 900, color: '#fff', whiteSpace: 'nowrap', minWidth: 96, textAlign: 'center' }}>{periodeNaam(period, stap)}</span>
+                <ChevronDown size={16} color="rgba(255,255,255,0.5)" style={{ flexShrink: 0, marginLeft: 6 }} />
+                <select value={period === 'lastMonth' ? 'month' : period} onChange={(e) => setPeriod(e.target.value)} aria-label="Periode"
+                  style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', opacity: 0, cursor: 'pointer', border: 'none', background: 'transparent', fontFamily: 'inherit' }}>
+                  <option value="day">Dag</option>
+                  <option value="week">Week</option>
+                  <option value="month">Maand</option>
+                  <option value="custom">Eigen datum</option>
+                </select>
+              </div>
+              <button type="button" onClick={() => !volgendeUit && onStap(stap + 1)} disabled={volgendeUit} aria-label="Volgende periode" title="Volgende" style={pijl(volgendeUit)}>
+                <ChevronRight size={22} strokeWidth={2.8} />
+              </button>
+            </div>
+          )
+  })()
+
   return (
     <div style={{ padding: isMobile ? '0.6rem 0.75rem' : (verbergControls ? '0.25rem 1rem 0' : '0.7rem 1rem'), borderBottom: !isMobile && verbergControls ? 'none' : '1px solid rgba(255,255,255,0.06)' }}>
 {!verbergControls && (
@@ -253,42 +288,10 @@ export default function PeriodStatsBar({
         </div>
       )}
 
+      {periodeInRij && isMobile && <div style={{ display: 'flex', justifyContent: 'center' }}>{periodeKnop}</div>}
       {/* Rij 2 — stats: gekleurd icoon (welke) + getal; label als tooltip */}
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: isMobile || periodeInRij ? 'center' : 'flex-start', gap: isMobile ? 7 : 18, overflowX: 'auto', WebkitOverflowScrolling: 'touch', marginTop: !isMobile && verbergControls ? 0 : 10, paddingBottom: 2 }}>
-        {/* Desktop: periode met pijltjes vooraan, de rij gecentreerd. */}
-        {periodeInRij && (() => {
-          const pijl = (uit) => ({
-            width: 36, height: 36, flexShrink: 0, padding: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
-            background: 'transparent', border: 'none', color: uit ? 'rgba(255,255,255,0.2)' : '#fff',
-            cursor: uit ? 'default' : 'pointer', touchAction: 'manipulation', WebkitTapHighlightColor: 'transparent',
-          })
-          const kanPijl = period !== 'custom' && !!onStap
-          const volgendeUit = !kanPijl || stap >= 0
-          return (
-            <div style={{
-              flexShrink: 0, display: 'inline-flex', alignItems: 'center',
-            }}>
-              <button type="button" onClick={() => kanPijl && onStap(stap - 1)} disabled={!kanPijl} aria-label="Vorige periode" title="Vorige" style={pijl(!kanPijl)}>
-                <ChevronLeft size={22} strokeWidth={2.8} />
-              </button>
-              <div style={{ position: 'relative', display: 'inline-flex', alignItems: 'center', alignSelf: 'stretch', padding: '0 0.3rem' }}>
-                <CalendarCheck size={19} color="rgba(255,255,255,0.6)" style={{ flexShrink: 0, marginRight: 7 }} />
-                <span style={{ fontSize: '1.15rem', fontWeight: 900, color: '#fff', whiteSpace: 'nowrap', minWidth: 96, textAlign: 'center' }}>{periodeNaam(period, stap)}</span>
-                <ChevronDown size={16} color="rgba(255,255,255,0.5)" style={{ flexShrink: 0, marginLeft: 6 }} />
-                <select value={period === 'lastMonth' ? 'month' : period} onChange={(e) => setPeriod(e.target.value)} aria-label="Periode"
-                  style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', opacity: 0, cursor: 'pointer', border: 'none', background: 'transparent', fontFamily: 'inherit' }}>
-                  <option value="day">Dag</option>
-                  <option value="week">Week</option>
-                  <option value="month">Maand</option>
-                  <option value="custom">Eigen datum</option>
-                </select>
-              </div>
-              <button type="button" onClick={() => !volgendeUit && onStap(stap + 1)} disabled={volgendeUit} aria-label="Volgende periode" title="Volgende" style={pijl(volgendeUit)}>
-                <ChevronRight size={22} strokeWidth={2.8} />
-              </button>
-            </div>
-          )
-        })()}
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: isMobile || periodeInRij ? 'center' : 'flex-start', gap: isMobile ? 9 : 18, overflowX: 'auto', WebkitOverflowScrolling: 'touch', marginTop: !isMobile && verbergControls ? 0 : 10, paddingBottom: 2 }}>
+        {periodeInRij && !isMobile && periodeKnop}
         {items.map((it) => {
           // Doel voor de huidige periode (alleen dag/week). Toont "/ doel"
           // erachter; het getal blijft altijd bold wit (geen kleur).
@@ -309,11 +312,11 @@ export default function PeriodStatsBar({
                   touchAction: 'manipulation', WebkitTapHighlightColor: 'transparent',
                 } : {}),
               }}>
-              <it.Icon size={isMobile ? 15 : 20} color={it.color} strokeWidth={2.4} style={{ flexShrink: 0 }} />
-              <span style={{ fontSize: isMobile ? '0.95rem' : '1.55rem', fontWeight: 900, color: '#fff', fontVariantNumeric: 'tabular-nums', lineHeight: 1, opacity: loading ? 0.45 : 1 }}>
+              <it.Icon size={isMobile ? 18 : 20} color={it.color} strokeWidth={2.4} style={{ flexShrink: 0 }} />
+              <span style={{ fontSize: isMobile ? '1.12rem' : '1.55rem', fontWeight: 900, color: '#fff', fontVariantNumeric: 'tabular-nums', lineHeight: 1, opacity: loading ? 0.45 : 1 }}>
                 {it.value}
                 {target != null && (
-                  <span style={{ fontSize: isMobile ? '0.65rem' : '0.95rem', fontWeight: 700, color: 'rgba(255,255,255,0.4)' }}>
+                  <span style={{ fontSize: isMobile ? '0.75rem' : '0.95rem', fontWeight: 700, color: 'rgba(255,255,255,0.4)' }}>
                     {' / '}{fmtTarget(it.key, target)}
                   </span>
                 )}

@@ -1136,16 +1136,6 @@ export default function KanbanBoard({
 
   const getReorderableSections = () => sections.filter(s => s.id !== 'unassigned')
 
-  const moveSection = (sectionId, direction) => {
-    const reorderable = getReorderableSections()
-    const idx = reorderable.findIndex(s => s.id === sectionId)
-    if (idx === -1) return
-    const newIdx = direction === 'left' ? idx - 1 : idx + 1
-    if (newIdx < 0 || newIdx >= reorderable.length) return
-    const newOrder = [...reorderable]
-    ;[newOrder[idx], newOrder[newIdx]] = [newOrder[newIdx], newOrder[idx]]
-    setSections([...newOrder, sections.find(s => s.id === 'unassigned')])
-  }
 
   // SECTION DRAG — PRESERVED 1:1
   const onGripDragStart = (e, section) => { e.stopPropagation(); if (section.id === 'unassigned') { e.preventDefault(); return }; setIsDraggingSection(true); setDraggedSection(section); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('dragType', 'section') }
@@ -1833,6 +1823,16 @@ export default function KanbanBoard({
   // leads niet geladen; daar komt het aantal uit de database (zonder filter).
   const telLeads = (s) => s.gesloten ? (s.leadCount || 0) : getSortedLeads(s).length
 
+  // Telefoon: sectie-slider in de kolomkop; de gekozen sectie in het midden schuiven.
+  const sliderRef = useRef(null)
+  useEffect(() => {
+    const doos = sliderRef.current
+    const knop = doos?.querySelector('[data-slider-actief="1"]')
+    if (!doos || !knop) return
+    doos.scrollTo({ left: knop.offsetLeft - doos.clientWidth / 2 + knop.clientWidth / 2, behavior: 'smooth' })
+  }, [activeMobileSectionId, isMobile, sections.length])
+  const opvolgAantal = isMobile ? sections.reduce((n, sec) => n + (sec.leads || []).filter(l => opvolgStatus(l, sec.title, toolSoorten[l.id])).length, 0) : 0
+
   const renderKanbanColumns = (isFullscreenView = false) => {
     // Mobiel: kolom vult de volle breedte en je ziet één stage tegelijk (switcher
     // hierboven). Desktop: horizontale scroll van alle kolommen zoals voorheen.
@@ -1879,9 +1879,6 @@ export default function KanbanBoard({
           const visibleLeads = (isExpanded || totalLeads <= MAX_VISIBLE_LEADS) ? sortedLeads : sortedLeads.slice(0, MAX_VISIBLE_LEADS)
           const hasMore = totalLeads > MAX_VISIBLE_LEADS
           const isUnassigned = section.id === 'unassigned'
-          const reIdx = getReorderableSections().findIndex(s => s.id === section.id)
-          const canLeft = !isUnassigned && reIdx > 0
-          const canRight = !isUnassigned && reIdx < getReorderableSections().length - 1
           const isBeingDragged = draggedSection?.id === section.id
           const isSectionDrop = dragOverForSection === section.id
           const isLeadDrop = dragOverSectionId === section.id
@@ -1914,35 +1911,73 @@ export default function KanbanBoard({
                 borderBottom: `2px solid ${section.color}`,
                 display: 'flex', alignItems: 'center', gap: '0.375rem'
               }}>
-                {!isUnassigned && (
+                {!isUnassigned && !isMobile && (
                   <div draggable onDragStart={(e) => onGripDragStart(e, section)} onDragEnd={onGripDragEnd}
                     style={{ color: 'rgba(255,255,255,0.2)', cursor: 'grab', display: 'flex', alignItems: 'center', flexShrink: 0 }}>
                     <GripVertical size={13} />
                   </div>
                 )}
+                {/* Telefoon: de kop is de sectie-slider; de gekozen sectie staat gekleurd. */}
+                {isMobile && (
+                  <div ref={sliderRef} style={{ flex: 1, minWidth: 0, overflowX: 'auto', WebkitOverflowScrolling: 'touch', scrollbarWidth: 'none', position: 'relative' }}>
+                    <div style={{ display: 'inline-flex', gap: 6 }}>
+                      {sections.map(s => {
+                        const actief = s.id === section.id
+                        const { Icon: SIcon, titel } = sectieIcoon(s.title)
+                        return (
+                          <button key={s.id} data-slider-actief={actief ? '1' : undefined} onClick={() => setActiveMobileSectionId(s.id)} style={{
+                            flexShrink: 0, display: 'inline-flex', alignItems: 'center', gap: 6, minHeight: 36, padding: '0 0.75rem', borderRadius: 10,
+                            border: `1px solid ${actief ? s.color : 'rgba(255,255,255,0.1)'}`, background: actief ? `${s.color}2e` : 'transparent',
+                            color: actief ? '#fff' : 'rgba(255,255,255,0.55)', fontSize: actief ? '0.95rem' : '0.8rem', fontWeight: 900,
+                            whiteSpace: 'nowrap', cursor: 'pointer', fontFamily: 'inherit', touchAction: 'manipulation', WebkitTapHighlightColor: 'transparent',
+                          }}>
+                            {SIcon ? <SIcon size={actief ? 16 : 13} strokeWidth={2.6} color={s.color} /> : <span style={{ width: 7, height: 7, borderRadius: '50%', background: s.color }} />}
+                            {titel}
+                            <span style={{ fontSize: actief ? '0.85rem' : '0.72rem', fontWeight: 900, color: actief ? s.color : 'rgba(255,255,255,0.45)' }}>{telLeads(s)}</span>
+                          </button>
+                        )
+                      })}
+                    </div>
+                  </div>
+                )}
+                {/* Telefoon: opvolg-teller (gouden bolletje), tik = alleen wie je vandaag opvolgt. */}
+                {isMobile && (opvolgAantal > 0 || alleenOpvolgen) && (
+                  <button onClick={() => setAlleenOpvolgen(v => !v)} aria-pressed={alleenOpvolgen}
+                    title={alleenOpvolgen ? 'Toon weer alle leads' : 'Toon alleen wie je vandaag moet opvolgen'}
+                    style={{
+                      height: 32, padding: '0 0.55rem', flexShrink: 0, display: 'flex', alignItems: 'center', gap: 5,
+                      background: alleenOpvolgen ? 'rgba(255,215,0,0.18)' : 'rgba(255,255,255,0.05)',
+                      border: `1px solid ${alleenOpvolgen ? 'rgba(255,215,0,0.5)' : 'rgba(255,255,255,0.12)'}`, borderRadius: 9,
+                      color: '#fff', fontSize: '0.85rem', fontWeight: 900, fontVariantNumeric: 'tabular-nums',
+                      cursor: 'pointer', touchAction: 'manipulation', WebkitTapHighlightColor: 'transparent',
+                    }}>
+                    <span style={{ width: 9, height: 9, borderRadius: '50%', background: '#FFD700', boxShadow: '0 0 6px rgba(255,215,0,0.6)' }} />
+                    {opvolgAantal}
+                  </button>
+                )}
                 {/* Icoon per sectie (zelfde als de stat erboven); anders de stip. */}
-                {(() => {
+                {!isMobile && (() => {
                   const { Icon } = sectieIcoon(section.title)
                   return Icon
                     ? <Icon size={14} strokeWidth={2.6} color={section.color} style={{ flexShrink: 0 }} />
                     : <div style={{ width: '7px', height: '7px', borderRadius: '50%', background: section.color, flexShrink: 0 }} />
                 })()}
-                <h3 style={{
+                {!isMobile && <h3 style={{
                   fontSize: isMobile ? '0.75rem' : '0.8rem', fontWeight: '700',
                   color: section.color, margin: 0,
                   overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
                   flex: 1, display: 'flex', alignItems: 'center', gap: '0.3rem'
                 }}>
                   {sectieIcoon(section.title).titel}
-                </h3>
+                </h3>}
 
                 {/* Count */}
-                <span style={{
+                {!isMobile && <span style={{
                   fontSize: '0.6rem', fontWeight: '800', color: section.color, opacity: 0.8,
                   minWidth: '16px', textAlign: 'center'
                 }}>
                   {totalLeads}
-                </span>
+                </span>}
 
                 {/* Bericht van Gino (ook na wegklikken) opnieuw openen. */}
                 {sectieLabels[section.id] && (
@@ -1987,23 +2022,7 @@ export default function KanbanBoard({
                 </button>
               </div>
 
-              {/* Reorder buttons — alleen nog op telefoon; op desktop sleep je de kolom aan het handvat. */}
-              {!isUnassigned && !isFullscreenView && isMobile && (
-                <div style={{
-                  display: 'flex', gap: '0.25rem', justifyContent: 'center',
-                  padding: '0.3rem 0.625rem',
-                  borderBottom: '1px solid rgba(255,255,255,0.03)'
-                }}>
-                  <button onClick={() => moveSection(section.id, 'left')} disabled={!canLeft}
-                    style={{ padding: '0.2rem 0.4rem', background: 'transparent', border: `1px solid ${canLeft ? 'rgba(255,255,255,0.08)' : 'rgba(255,255,255,0.03)'}`, borderRadius: '4px', color: canLeft ? 'rgba(255,255,255,0.4)' : 'rgba(255,255,255,0.12)', cursor: canLeft ? 'pointer' : 'not-allowed', fontSize: '0.55rem', fontWeight: '600', display: 'flex', alignItems: 'center', gap: '2px', minHeight: '24px', touchAction: 'manipulation' }}>
-                    <ChevronLeft size={10} /> Links
-                  </button>
-                  <button onClick={() => moveSection(section.id, 'right')} disabled={!canRight}
-                    style={{ padding: '0.2rem 0.4rem', background: 'transparent', border: `1px solid ${canRight ? 'rgba(255,255,255,0.08)' : 'rgba(255,255,255,0.03)'}`, borderRadius: '4px', color: canRight ? 'rgba(255,255,255,0.4)' : 'rgba(255,255,255,0.12)', cursor: canRight ? 'pointer' : 'not-allowed', fontSize: '0.55rem', fontWeight: '600', display: 'flex', alignItems: 'center', gap: '2px', minHeight: '24px', touchAction: 'manipulation' }}>
-                    Rechts <ChevronRight size={10} />
-                  </button>
-                </div>
-              )}
+              {/* Links/Rechts-knoppen zijn weg (4 dec 2026): kolommen verplaats je aan het handvat. */}
 
               {sectieLabels[section.id] && <SectieLabel label={sectieLabels[section.id]} kleur={section.color} />}
 
@@ -2158,7 +2177,7 @@ export default function KanbanBoard({
                 kleuren={statKleuren(sections)}
                 period={statsPeriode} onPeriodChange={setStatsPeriode}
                 customRange={statsRange} onCustomRange={setStatsRange}
-                stap={statsStap}
+                periodeInRij stap={statsStap} onStap={setStatsStap}
               />
               </div>
             )}
@@ -2184,7 +2203,8 @@ export default function KanbanBoard({
                 schuift de balk over de kaarten heen. */}
             <div style={{
               display: 'inline-flex', alignItems: 'center',
-              ...(isMobile ? { flexShrink: 0 } : { flex: 1, minWidth: 0 }),
+              // Telefoon: onder de zoekbalk (order 4), de sectie-slider zit nu in de kolomkop.
+              ...(isMobile ? { flexShrink: 0, order: 4, marginTop: 6 } : { flex: 1, minWidth: 0 }),
               background: isMobile ? 'rgba(255,255,255,0.04)' : '#141414',
               border: '1px solid rgba(255,255,255,0.12)',
               borderRadius: 10, overflow: 'hidden',
@@ -2247,6 +2267,8 @@ export default function KanbanBoard({
             {/* Opvolg-teller: hoeveel gouden bolletjes er vandaag staan. Tik =
                 alleen die leads tonen; opgevolgd = weg uit de lijst. */}
             {(() => {
+              // Op telefoon staat deze teller in de sectie-slider (naast Ads).
+              if (isMobile) return null
               const aantal = sections.reduce((n, sec) => n + (sec.leads || []).filter(l => opvolgStatus(l, sec.title, toolSoorten[l.id])).length, 0)
               if (!aantal && !alleenOpvolgen) return null
               return (
@@ -2419,30 +2441,7 @@ export default function KanbanBoard({
 
             {/* Periode, Stats en Ads horen bij dezelfde balk: zelfde rand,
                 scheidingslijnen ertussen, geen losse blokjes meer. */}
-            {/* Desktop: de periode staat met pijltjes op de stats-regel erboven. */}
-            {isMobile && (<>
-            <span style={{ width: 1, alignSelf: 'stretch', background: 'rgba(255,255,255,0.1)' }} />
-            <div style={{
-              position: 'relative', flexShrink: 0, display: 'inline-flex', alignItems: 'center',
-              alignSelf: 'stretch', padding: '0 0.7rem',
-            }}>
-              <Clock size={13} color="rgba(255,255,255,0.5)" style={{ flexShrink: 0, marginRight: 6 }} />
-              <span style={{ fontSize: '0.72rem', fontWeight: 800, color: '#fff', whiteSpace: 'nowrap' }}>
-                {PERIODE_KORT[statsPeriode] || 'Periode'}
-              </span>
-              <ChevronDown size={12} color="rgba(255,255,255,0.4)" style={{ flexShrink: 0, marginLeft: 6 }} />
-              <select
-                value={statsPeriode}
-                onChange={(e) => setStatsPeriode(e.target.value)}
-                aria-label="Periode"
-                style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', opacity: 0, cursor: 'pointer', border: 'none', background: 'transparent', fontFamily: 'inherit' }}
-              >
-                {Object.entries(PERIODE_KORT).map(([id, label]) => (
-                  <option key={id} value={id}>{label}</option>
-                ))}
-              </select>
-            </div>
-            </>)}
+            {/* De periode staat met pijltjes bij de stats (desktop én telefoon). */}
 
             <span style={{ width: 1, alignSelf: 'stretch', background: 'rgba(255,255,255,0.1)' }} />
             <button onClick={() => setStatsVolledig(true)} title="Alle statistieken"
@@ -2453,78 +2452,17 @@ export default function KanbanBoard({
 
             {/* SOP — op de plek van de oude Ads-knop (4 dec 2026). Ads zit nu in
                 het Stats-scherm; op telefoon nog rechts in de sectie-slider. */}
-            {!isMobile && onOpenSOP && (<>
+            {onOpenSOP && (<>
             <span style={{ width: 1, alignSelf: 'stretch', background: 'rgba(255,255,255,0.1)' }} />
-            <button onClick={onOpenSOP} title={sopOpen ? 'SOP inklappen' : 'SOP rechts openen'} aria-pressed={sopOpen}
-              style={{ flexShrink: 0, display: 'flex', alignItems: 'center', gap: 5, padding: '0 0.7rem', background: sopOpen ? '#fff' : 'transparent', border: 'none', color: sopOpen ? '#000' : '#fff', fontSize: '0.72rem', fontWeight: 800, cursor: 'pointer', minHeight: 34, touchAction: 'manipulation', WebkitTapHighlightColor: 'transparent' }}>
-              <BookOpen size={14} /> SOP
+            <button onClick={onOpenSOP} title={isMobile ? 'SOP' : (sopOpen ? 'SOP inklappen' : 'SOP rechts openen')} aria-label="SOP" aria-pressed={sopOpen}
+              style={{ flexShrink: 0, display: 'flex', alignItems: 'center', gap: 5, padding: '0 0.7rem', minWidth: isMobile ? 44 : undefined, justifyContent: 'center', background: sopOpen ? '#fff' : 'transparent', border: 'none', color: sopOpen ? '#000' : '#fff', fontSize: '0.72rem', fontWeight: 800, cursor: 'pointer', minHeight: 34, touchAction: 'manipulation', WebkitTapHighlightColor: 'transparent' }}>
+              <BookOpen size={isMobile ? 18 : 14} />{!isMobile && ' SOP'}
             </button>
             </>)}
             </div>
             {/* De knop voor volledig scherm is eruit. */}
 
-            {/* Stage-switcher (mobiel) — rij BINNEN de balk (order:3), sluit aan
-                op de zoekbalk (zelfde achtergrond, geen losse strook eronder). */}
-            {/* Ook bij één sectie tonen: de Ads-knop hangt aan deze rij. */}
-            {isMobile && (() => {
-              const activeSecId = sections.some(s => s.id === activeMobileSectionId) ? activeMobileSectionId : sections[0]?.id
-              return (
-                // De Ads-knop staat vast aan de rechterkant; de secties
-                // scrollen eronderdoor. Zo kost hij geen eigen regel.
-                <div style={{ order: 4, flexBasis: '100%', width: '100%', marginTop: 6, position: 'relative' }}>
-                <div style={{ overflowX: 'auto', WebkitOverflowScrolling: 'touch', paddingRight: 44 }}>
-                  <div style={{ display: 'inline-flex', background: '#161616', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 10, overflow: 'hidden' }}>
-                    {sections.map((s, i) => {
-                      const active = s.id === activeSecId
-                      const n = telLeads(s)
-                      return (
-                        <button key={s.id} onClick={() => setActiveMobileSectionId(s.id)} style={{
-                          flexShrink: 0, display: 'inline-flex', alignItems: 'center', gap: 6,
-                          minHeight: 34, padding: '0 0.8rem', border: 'none',
-                          borderLeft: i === 0 ? 'none' : '1px solid rgba(255,255,255,0.1)',
-                          background: active ? `${s.color}26` : 'transparent',
-                          color: active ? s.color : 'rgba(255,255,255,0.6)',
-                          fontSize: '0.72rem', fontWeight: 800, whiteSpace: 'nowrap', cursor: 'pointer',
-                          touchAction: 'manipulation', WebkitTapHighlightColor: 'transparent',
-                        }}>
-                          <span style={{ width: 7, height: 7, borderRadius: '50%', background: s.color, flexShrink: 0 }} />
-                          {s.title}
-                          <span style={{ fontSize: '0.64rem', fontWeight: 800, opacity: 0.7 }}>{n}</span>
-                        </button>
-                      )
-                    })}
-                  </div>
-                </div>
-
-                {/* Vaste Ads-knop met een zwarte fade ervoor, zodat een sectie
-                    die eronder doorschuift niet half zichtbaar blijft hangen. */}
-                <div style={{
-                  position: 'absolute', top: 0, bottom: 0, right: 0,
-                  display: 'flex', alignItems: 'center', paddingLeft: 14,
-                  background: 'linear-gradient(90deg, rgba(10,10,10,0) 0%, #0a0a0a 45%)',
-                  pointerEvents: 'none',
-                }}>
-                  <button
-                    onClick={wisselAds}
-                    title={adsOpen ? 'Ads verbergen' : 'Ads tonen'}
-                    aria-label="Ads"
-                    aria-pressed={adsOpen}
-                    style={{
-                      pointerEvents: 'auto',
-                      width: 34, height: 34, padding: 0, flexShrink: 0,
-                      display: 'flex', alignItems: 'center', justifyContent: 'center',
-                      background: adsOpen ? '#fff' : 'rgba(255,255,255,0.05)',
-                      border: '1px solid rgba(255,255,255,0.12)',
-                      borderRadius: 10, color: adsOpen ? '#000' : 'rgba(255,255,255,0.7)',
-                      cursor: 'pointer', touchAction: 'manipulation', WebkitTapHighlightColor: 'transparent',
-                    }}
-                  >
-                    <Megaphone size={16} strokeWidth={2.4} />
-                  </button>
-                </div>
-                </div>
-              )
-            })()}
+            {/* Sectie-slider (telefoon) zit sinds 4 dec 2026 in de kolomkop, zie renderKanbanColumns. */}
 
             {/* Lead-suggesties — in-flow (order:3), pal ONDER de zoekbalk; duwt
                 de sectie-slider (order:4) omlaag i.p.v. eroverheen. */}
