@@ -39,6 +39,7 @@ import { supabase } from '../../lib/supabase'
 import { colors } from '../../ui/tokens'
 import useZwevendVenster from '../../components/useZwevendVenster'
 import { TAAK_SLEEP_EVENT, TAKEN_GEWIJZIGD } from './takenEvents'
+import { DAGDELEN, dagdeelNu, VELDEN, dagIso, plusDagen, datumVan, kwadrantVan, ROLLEN, rolVan, isIngepland, ingeplandLabel, hoortInPrios } from './prioData'
 
 const WIT = colors.textPrimary
 const ZACHT = colors.textSecondary
@@ -53,39 +54,6 @@ const VAKKEN = [
   { id: 'gino', titel: 'Gino laten doen', kleur: '#000', rand: '#22c55e', icoon: Bot },
   { id: 'weg', titel: 'Weg', kleur: '#000', rand: '#9ca3af', icoon: Trash2 },
 ]
-
-// Nu doen verdeeld over de dag (12 nov 2026), kolom productivity_tasks.dagdeel.
-const DAGDELEN = [
-  { id: 'ochtend', titel: 'Ochtend', tijd: '06–12', van: 6, tot: 12 },
-  { id: 'middag', titel: 'Middag', tijd: '12–18', van: 12, tot: 18 },
-  { id: 'avond', titel: 'Avond', tijd: '18–24', van: 18, tot: 24 },
-]
-const dagdeelNu = () => { const u = new Date().getHours(); return DAGDELEN.find(d => u >= d.van && u < d.tot)?.id || null }
-const VELDEN = 'id, title, description, priority, deadline, scheduled_date, scheduled_start_time, recurrence_active, section_id, kwadrant, dagdeel, gino_opdracht, gino_status, gino_resultaat, gino_klaar_at, gino_gesprek, prio_rol, created_at'
-
-const dagIso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
-const plusDagen = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return dagIso(d) }
-const isBelofte = (t) => /^belofte/i.test(t.title || '')
-
-// Vroegste van deadline en scheduled_date.
-const datumVan = (t) => [t.deadline, t.scheduled_date].filter(Boolean).sort()[0] || null
-
-function voorlopig(t) {
-  const prio = t.priority || 'medium'
-  const d = datumVan(t)
-  const spoed = !!d && d <= plusDagen(2)
-  if (prio === 'high') return spoed ? 'doen' : 'plannen'
-  if (prio === 'medium') return 'plannen'
-  return spoed ? 'gino' : 'weg'
-}
-const kwadrantVan = (t) => t.kwadrant || voorlopig(t)
-
-// Business / Manager (24 nov 2026), kolom productivity_tasks.prio_rol.
-// Business = trekt de business vooruit, Manager = klanten goed helpen.
-// Leeg: beloftes en coaching-secties zijn Manager, de rest Business.
-const ROLLEN = [{ id: 'business', titel: 'Business' }, { id: 'manager', titel: 'Manager' }]
-const rolVan = (t, secties) => t.prio_rol
-  || (isBelofte(t) || /coach|belofte|klant/i.test((t.section_id && secties[t.section_id]) || '') ? 'manager' : 'business')
 
 const kortDatum = (iso) => {
   if (iso === plusDagen(0)) return 'vandaag'
@@ -202,7 +170,8 @@ export default function PrioriteitenMatrix({ coachId, isMobile, onClose }) {
     ])
     if (t.error) { setFout('Laden mislukt'); console.error('Matrix laden:', t.error); return }
     setFout(null)
-    setTaken((t.data || []).filter(x => !x.recurrence_active && (!x.scheduled_start_time || isBelofte(x))))
+    // Ingepland vanuit Prioriteiten blijft zichtbaar in Inplannen (4 dec 2026).
+    setTaken((t.data || []).filter(hoortInPrios))
     setSecties(Object.fromEntries((s.data || []).map(x => [x.id, x.title])))
     setWegLijst(w.data || [])
   }, [coachId])
@@ -576,7 +545,7 @@ export default function PrioriteitenMatrix({ coachId, isMobile, onClose }) {
             fontSize: '0.68rem', fontWeight: 900, fontVariantNumeric: 'tabular-nums',
           }}>
             <CalendarDays size={13} strokeWidth={2.6} />
-            {d && kortDatum(d)}
+            {isIngepland(t) ? ingeplandLabel(t) : d && kortDatum(d)}
           </button>
         )}
       </div>
@@ -667,10 +636,15 @@ export default function PrioriteitenMatrix({ coachId, isMobile, onClose }) {
         )
         const plannenInhoud = (lijst) => {
           const grens = plusDagen(7)
+          // Ingepland (dag + tijd in de agenda) bovenaan, op volgorde van moment.
+          const ingepland = lijst.filter(isIngepland)
+            .sort((a, b) => `${a.scheduled_date} ${a.scheduled_start_time}`.localeCompare(`${b.scheduled_date} ${b.scheduled_start_time}`))
+          const los = lijst.filter(t => !isIngepland(t))
           const groepen = [
-            ['Deze week', lijst.filter(t => datumVan(t) && datumVan(t) <= grens)],
-            ['Later', lijst.filter(t => datumVan(t) && datumVan(t) > grens)],
-            ['Zonder datum', lijst.filter(t => !datumVan(t))],
+            ['Ingepland', ingepland],
+            ['Deze week', los.filter(t => datumVan(t) && datumVan(t) <= grens)],
+            ['Later', los.filter(t => datumVan(t) && datumVan(t) > grens)],
+            ['Zonder datum', los.filter(t => !datumVan(t))],
           ].filter(([, l]) => l.length)
           return groepen.flatMap(([naam, l]) => [groepKop(naam, l.length), ...l.map(kaart)])
         }
@@ -711,16 +685,19 @@ export default function PrioriteitenMatrix({ coachId, isMobile, onClose }) {
         ))]
         return (
           <div style={{
-            flex: 1, minHeight: 0, display: 'grid', gridTemplateColumns: '1fr 1fr',
-            gridTemplateRows: onderLeeg ? '1fr auto' : sleep ? '1fr 1fr' : '1fr minmax(0, 0.65fr)',
-            gap: 0, padding: 0, overflow: 'hidden', borderRadius: isMobile ? 0 : '0 0 16px 16px',
+            flex: 1, minHeight: 0, display: 'grid',
+            // Telefoon (4 dec 2026): vakken onder elkaar, het geheel scrollt; desktop 2x2.
+            ...(isMobile
+              ? { gridTemplateColumns: '1fr', gridAutoRows: 'auto', overflowY: 'auto', WebkitOverflowScrolling: 'touch', paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 24px)' }
+              : { gridTemplateColumns: '1fr 1fr', gridTemplateRows: onderLeeg ? '1fr auto' : sleep ? '1fr 1fr' : '1fr minmax(0, 0.65fr)' }),
+            gap: 0, padding: 0, ...(isMobile ? null : { overflow: 'hidden' }), borderRadius: isMobile ? 0 : '0 0 16px 16px',
           }}>
             {VAKKEN.map(v => {
               const lijst = v.id === 'weg' ? [...perVak('weg'), ...wegZicht] : perVak(v.id)
               const doel = sleep && String(sleep.over || '').split(':')[0] === v.id
               return (
                 <div key={v.id} data-kwadrant={v.id} style={{
-                  minWidth: 0, minHeight: 0, display: 'flex', flexDirection: 'column',
+                  minWidth: 0, minHeight: isMobile ? 64 : 0, display: 'flex', flexDirection: 'column',
                   background: v.kleur,
                   // Vakken zwart met een witte rand; alleen bij slepen naar dit vak de vakkleur.
                   boxShadow: doel ? `inset 0 0 0 2px ${v.rand}` : 'inset 0 0 0 0.5px rgba(255,255,255,0.28)',
@@ -754,7 +731,7 @@ export default function PrioriteitenMatrix({ coachId, isMobile, onClose }) {
                     </div>
                   )}
                   {!(onderLeeg && (v.id === 'gino' || v.id === 'weg')) && (
-                    <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', WebkitOverflowScrolling: 'touch', display: 'block', padding: '2px 10px 12px' }}>
+                    <div style={{ ...(isMobile ? { flex: 'none' } : { flex: 1, minHeight: 0, overflowY: 'auto', WebkitOverflowScrolling: 'touch' }), display: 'block', padding: '2px 10px 12px' }}>
                       {v.id === 'plannen' ? plannenInhoud(lijst) : v.id === 'weg' ? wegInhoud() : v.id === 'doen' ? doenInhoud(lijst) : lijst.map(kaart)}
                     </div>
                   )}

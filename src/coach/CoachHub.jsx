@@ -19,6 +19,7 @@ import CoachNotificationBell from '../modules/notifications/CoachNotificationBel
 import AccountWisselKnop from '../components/AccountWisselKnop'
 import IssueNotesWidget from '../components/IssueNotesWidget'
 import QuickTodoModal from '../components/QuickTodoModal'
+import PrioriteitenMatrix from '../modules/business-os/PrioriteitenMatrix'
 import IntakeLookupModal from '../components/IntakeLookupModal'
 import ContentIdeasWidget from '../components/ContentIdeasWidget'
 import ClientProblemsWidget from '../components/ClientProblemsWidget'
@@ -357,6 +358,8 @@ export default function CoachHub() {
   // tegelijk geopend, plus live counts voor de badge per knop.
   const [widgetOpen, setWidgetOpen] = useState(null)
   const [showTodoModal, setShowTodoModal] = useState(false)
+  // To-do-knop in de zijbalk opent direct de Prioriteiten-matrix (4 dec 2026, Kersten).
+  const [showMatrix, setShowMatrix] = useState(false)
   // Intake van een willekeurige klant opzoeken, vanaf elke pagina. Zat eerder
   // alleen achter de klantkaart in Coach Command.
   const [showIntakeLookup, setShowIntakeLookup] = useState(false)
@@ -1422,8 +1425,8 @@ export default function CoachHub() {
           },
           {
             id: 'todo', label: 'To-do', Icon: ListTodo, color: G.primary,
-            active: showTodoModal,
-            onClick: () => setShowTodoModal(true),
+            active: showMatrix || showTodoModal,
+            onClick: () => setShowMatrix(v => !v),
           },
           {
             id: 'intake', label: 'Intake', Icon: ClipboardCheck, color: G.primary,
@@ -1473,6 +1476,10 @@ export default function CoachHub() {
           onClose={() => setShowIntakeLookup(false)}
           onNavigate={gaNaarMetKlant}
         />
+      )}
+
+      {showMatrix && (
+        <PrioriteitenMatrix coachId={user?.id} isMobile={isMobile} onClose={() => setShowMatrix(false)} />
       )}
 
       {showTodoModal && (

@@ -35,6 +35,7 @@ import GinoOmzet from './GinoOmzet'
 import GinoKeten from './GinoKeten'
 import GinoProjecten from './GinoProjecten'
 import GinoTijd, { TijdLegenda } from './GinoTijd'
+import PrioKolom from './PrioKolom'
 import { laadTijdWeek } from './tijdData'
 import CheckinRonde from './CheckinRonde'
 import GinoDoorstap from './GinoDoorstap'
@@ -263,6 +264,9 @@ export default function GinoKalender({ verzoek, onSluit, onVraag, isMobile = fal
   const [items, setItems] = useState(null)
   // Gemeten tijd + timersessies in de week (4 dec 2026: tijd-agenda en agenda samen).
   const [tijd, setTijd] = useState(null)
+  // Prio's als kolom rechts naast de week (4 dec 2026), zoals de SOP bij de leads.
+  const [prios, setPrios] = useState(() => { try { return localStorage.getItem('gino_week_prios') === '1' } catch { return false } })
+  const wisselPrios = () => setPrios(v => { try { localStorage.setItem('gino_week_prios', v ? '0' : '1') } catch { /* privé-venster */ } return !v })
   const [concept, setConcept] = useState(() => (Array.isArray(verzoek?.concept) ? verzoek.concept : []))
   const [bezig, setBezig] = useState(null)
   // Week (agenda, standaard), content (contentkalender) of omzet.
@@ -597,6 +601,14 @@ export default function GinoKalender({ verzoek, onSluit, onVraag, isMobile = fal
           position: 'relative', flexShrink: 0,
           ...(projectBalkMobiel ? { order: 8, marginLeft: 'auto' } : weergave === 'projecten' && !isMobile ? { marginLeft: 'auto' } : { marginRight: isMobile ? 'auto' : 0 }),
         }}>
+          {weergave === 'week' && !beperkt && !isMobile && (
+            <button type="button" onClick={wisselPrios} aria-pressed={prios} title={prios ? "Prio's inklappen" : "Prio's rechts openen"} style={{
+              position: 'absolute', right: '100%', top: '50%', transform: 'translateY(-50%)', marginRight: 8, height: 30, padding: '0 12px',
+              borderRadius: 999, border: 'none', cursor: 'pointer', fontFamily: 'inherit', fontSize: 12.5, fontWeight: 900, whiteSpace: 'nowrap',
+              display: 'inline-flex', alignItems: 'center', gap: 6,
+              background: prios ? '#fff' : 'transparent', color: prios ? '#000' : '#fff', boxShadow: prios ? 'none' : 'inset 0 0 0 1px rgba(255,255,255,0.3)',
+            }}><Zap size={13} strokeWidth={2.8} /> Prio's</button>
+          )}
           <WeergaveKiezer
             waarde={weergave}
             opties={beperkt ? ['Content', 'Keten', 'Omzet', 'Klanten'] : ['Week', 'Content', 'Keten', 'Omzet', 'Tijd', 'Projecten', 'Klanten']}
@@ -620,7 +632,8 @@ export default function GinoKalender({ verzoek, onSluit, onVraag, isMobile = fal
 
       {/* Week: de agenda als HUD */}
       {weergave === 'week' && (
-        <div ref={weekVak} style={{ position: 'relative', flex: 1, minHeight: 0, padding: '14px 14px 10px' }}>
+        <div ref={weekVak} style={{ position: 'relative', flex: 1, minHeight: 0, padding: '14px 14px 10px', display: 'flex', gap: 12 }}>
+          <div style={{ position: 'relative', flex: 1, minWidth: 0, height: '100%' }}>
           <GinoWeek isMobile={isMobile} dagen={weekDagen} items={Object.values(perDag).flat()} tijd={tijd} onGewijzigd={laad} onKies={setGekozen} uitlicht={focus ? [...focus].find(f => /^\d{4}-\d{2}-\d{2}$/.test(f)) || null : null} hoogte={Math.max(220, weekH - 24)} />
           {items === null && (
             <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', pointerEvents: 'none' }}>
@@ -628,6 +641,8 @@ export default function GinoKalender({ verzoek, onSluit, onVraag, isMobile = fal
             </div>
           )}
           {dagBlad}
+          </div>
+          {prios && !beperkt && !isMobile && <PrioKolom onSluit={wisselPrios} />}
         </div>
       )}
 
