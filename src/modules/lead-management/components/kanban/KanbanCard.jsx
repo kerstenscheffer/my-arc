@@ -11,15 +11,8 @@ import {
   MessageCircle, Plus, Minus,
   ArrowLeftCircle, Clock, CheckCircle, Circle, Flame,
   Info, FileText, Send, Gift, FolderInput, ChevronDown, Trash2, Target,
-  Mars, Venus, VenusAndMars, AtSign, Instagram,
+  Mars, Venus, VenusAndMars, AtSign, Instagram, Mail,
 } from 'lucide-react'
-
-// Insta-gebruikersnaam van een lead: het eigen veld, anders de naam (bij
-// volgers is de naam de gebruikersnaam). Alleen als het een geldige naam is.
-const instaHandle = (lead) => {
-  const h = String(lead?.instagram_handle || lead?.first_name || '').trim().replace(/^@/, '').toLowerCase()
-  return /^[a-z0-9._]{1,30}$/.test(h) ? h : ''
-}
 
 // Groet die bij de Insta-knop op het klembord komt. De naam is het eerste
 // woord, en bij een gebruikersnaam alleen de letters vooraan
@@ -31,15 +24,6 @@ const instaGroet = (lead) => {
   const uur = new Date().getHours()
   const dagdeel = uur < 12 ? 'morgen' : uur < 18 ? 'middag' : 'avond'
   return `Een hele goede ${dagdeel}${naam ? ` ${naam}` : ''}, alles goed?`
-}
-
-// Opent het profiel: eerst de app, lukt dat niet binnen 800ms dan de website.
-const openInstaProfiel = (handle) => {
-  const web = `https://www.instagram.com/${handle}`
-  const timer = setTimeout(() => { window.open(web, '_blank') }, 800)
-  const cancel = () => { clearTimeout(timer); document.removeEventListener('visibilitychange', cancel) }
-  document.addEventListener('visibilitychange', cancel)
-  window.location.href = `instagram://user?username=${handle}`
 }
 
 // De drie standen van de geslacht-knop, in de volgorde waarin je er met
@@ -60,7 +44,7 @@ const DOELEN = [
 const DOEL_LABEL = Object.fromEntries(DOELEN.filter(d => d.id).map(d => [d.id, d.label]))
 import DMConversationModal from "../../../dm-conversation/components/DMConversationModal"
 import LeadDetailModalV2 from "./LeadDetailModalV2"
-import { opvolgStatus } from "./opvolgen"
+import { opvolgStatus, kanaal as kanaalVan, openKanaal } from "./opvolgen"
 
 // ============================================
 // DM-RUN (Nieuwe volgers kolom)
@@ -244,6 +228,8 @@ export default function KanbanCard({
   const vandaagOpgevolgd = !!opgevolgdOp && new Date(opgevolgdOp).toDateString() === new Date().toDateString()
   // Gouden bolletje: deze lead moet vandaag opgevolgd worden (opvolgen.js).
   const opvolg = vandaagOpgevolgd ? null : opvolgStatus(lead, sectionTitle)
+  // Waar bereik je hem: Insta (insta-leads), WhatsApp (telefoon) of mail.
+  const kanaal = kanaalVan(lead)
   const [updatingContacted, setUpdatingContacted] = useState(false)
   // DM-Run status (alleen relevant in de "Nieuwe volgers"-kolom). Bron van
   // waarheid = lead.last_contacted_at; lokaal voor optimistische feedback.
@@ -729,21 +715,22 @@ export default function KanbanCard({
             )}
           </span>
 
-          {/* Insta-knop: opent het profiel van deze lead. */}
-          {instaHandle(lead) && (
+          {/* Contactknop: Insta, WhatsApp of mail, afhankelijk van wat we van
+              de lead hebben. Bericht staat op het klembord (en bij WhatsApp
+              en mail ook al in het bericht). Met gouden bolletje telt het als
+              opvolging. */}
+          {kanaal && (
             <button
               data-no-click
               onClick={(e) => {
                 e.stopPropagation()
-                // Moet hij opgevolgd worden, dan het opvolgbericht en telt de
-                // tik als opvolging (+1); anders gewoon de groet.
                 const tekst = opvolg ? opvolg.bericht : instaGroet(lead)
                 copyToClipboardSync(tekst)
                 try { navigator.clipboard?.writeText(tekst)?.catch(() => {}) } catch { /* klembord niet beschikbaar */ }
-                openInstaProfiel(instaHandle(lead))
+                openKanaal(kanaal, tekst, opvolg?.soort)
                 if (opvolg) handleFollowupChange(1, e)
               }}
-              title={opvolg ? `Opvolgbericht kopiëren + @${instaHandle(lead)} openen (telt als opvolging)` : `Groet kopiëren + @${instaHandle(lead)} openen`}
+              title={`${opvolg ? 'Opvolgbericht' : 'Groet'} via ${kanaal.label}${opvolg ? ' (telt als opvolging)' : ''}`}
               style={{
                 flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center',
                 width: isMobile ? 28 : 24, height: isMobile ? 28 : 24, padding: 0,
@@ -752,7 +739,9 @@ export default function KanbanCard({
                 touchAction: 'manipulation', WebkitTapHighlightColor: 'transparent',
               }}
             >
-              <Instagram size={isMobile ? 15 : 13} strokeWidth={2.4} />
+              {kanaal.soort === 'insta' && <Instagram size={isMobile ? 15 : 13} strokeWidth={2.4} />}
+              {kanaal.soort === 'whatsapp' && <MessageCircle size={isMobile ? 15 : 13} strokeWidth={2.4} color="#25D366" />}
+              {kanaal.soort === 'mail' && <Mail size={isMobile ? 15 : 13} strokeWidth={2.4} />}
             </button>
           )}
           <div style={{ flex: 1 }} />

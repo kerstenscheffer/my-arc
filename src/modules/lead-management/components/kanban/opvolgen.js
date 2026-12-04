@@ -20,7 +20,7 @@ const REGELS = [
   { id: 'gesprek',  test: t => t.includes('gesprek insta'),      dagen: 2, bericht: 'Hey {naam}, nog even terugkomend op ons gesprek. Hoe staat het ervoor?' },
   { id: 'call',     test: t => t.includes('call voorgesteld'),   dagen: 1, bericht: 'Hey {naam}! Heb je al even kunnen kijken naar een moment voor de call? Ik heb deze week nog een paar plekken.' },
   { id: 'noshow',   test: t => t.includes('no show'),            dagen: 2, bericht: 'Hey {naam}, we hadden een call staan maar het is er niet van gekomen. Zullen we een nieuw moment prikken?' },
-  { id: 'later',    test: t => t.includes('latr') || t.includes('later'), dagen: 7, bericht: 'Hey {naam}! Lang niet gesproken. Hoe gaat het nu met je doelen?' },
+  { id: 'later',    test: t => t.includes('latr') || t.includes('later'), dagen: 182 /* 6 maanden (Kersten, 4 dec) */, bericht: 'Hey {naam}! Lang niet gesproken. Hoe gaat het nu met je doelen?' },
 ]
 
 const regelVoor = (sectieTitel) => {
@@ -39,6 +39,13 @@ export const voornaam = (lead) => {
 export function opvolgStatus(lead, sectieTitel) {
   const regel = regelVoor(sectieTitel)
   if (!regel || !lead) return null
+  // Alleen opvolgen wie je via Insta of WhatsApp bereikt; alleen-mail telt
+  // (voor nu) niet mee (4 dec 2026, Kersten).
+  const k = kanaal(lead)
+  if (!k || k.soort === 'mail') return null
+  // Tool-rij die aan zijn Insta-lead gekoppeld is: die Insta-lead krijgt het
+  // bolletje al (zijn reacties lopen daar), anders tel je hem dubbel.
+  if (lead.gekoppelde_lead_id) return null
   const laatst = new Date(lead.last_touched || lead.created_at || 0).getTime()
   if (!laatst) return null
   const dagenStil = Math.floor((Date.now() - laatst) / DAG)
@@ -46,4 +53,59 @@ export function opvolgStatus(lead, sectieTitel) {
   const naam = voornaam(lead)
   const bericht = regel.bericht.replace(' {naam}', naam ? ` ${naam}` : '')
   return { bericht, dagenStil, soort: regel.id }
+}
+
+// ── Kanaal: waar bereik je deze lead? ───────────────────────────────────
+// Insta-leads hebben als naam hun gebruikersnaam. Magnet-, challenge- en
+// advertentieleads hebben een echte naam ("Bas") — daar zou instagram.com/bas
+// een vreemde openen. Die gaan via WhatsApp (telefoon) of mail.
+const geldigeHandle = (h) => {
+  const x = String(h || '').trim().replace(/^@/, '').toLowerCase()
+  return /^[a-z0-9._]{1,30}$/.test(x) ? x : ''
+}
+
+const isInstaLead = (lead) => {
+  const bron = String(lead?.lead_source || '').toLowerCase()
+  if (bron.includes('insta')) return true
+  // Geen bron en geen contactgegevens: dan kwam hij van Instagram.
+  return !bron && !String(lead?.email || '').trim() && !String(lead?.phone || '').trim()
+}
+
+// NL-nummer naar wa.me-vorm: 06… → 316…, 0031… → 31…
+const waNummer = (tel) => {
+  let d = String(tel || '').replace(/\D/g, '')
+  if (d.startsWith('00')) d = d.slice(2)
+  else if (d.startsWith('0')) d = '31' + d.slice(1)
+  return d.length >= 10 ? d : ''
+}
+
+const ONDERWERP = { menu: 'Je menu', split: 'Je trainingssplit', gidsen: 'De gids' }
+
+// Geeft { soort: 'insta' | 'whatsapp' | 'mail', label, … } of null.
+export function kanaal(lead) {
+  if (!lead) return null
+  const gekoppeld = geldigeHandle(lead.gekoppelde_lead_naam)
+  const handle = gekoppeld || (isInstaLead(lead) ? geldigeHandle(lead.first_name) : '')
+  if (handle) return { soort: 'insta', label: `@${handle}`, handle }
+  const wa = waNummer(lead.phone)
+  if (wa) return { soort: 'whatsapp', label: 'WhatsApp', nummer: wa }
+  const mail = String(lead.email || '').trim()
+  if (mail.includes('@')) return { soort: 'mail', label: mail, mail }
+  return null
+}
+
+export function openKanaal(k, tekst, soortBericht) {
+  if (!k) return
+  if (k.soort === 'insta') {
+    const web = `https://www.instagram.com/${k.handle}`
+    const timer = setTimeout(() => { window.open(web, '_blank') }, 800)
+    const cancel = () => { clearTimeout(timer); document.removeEventListener('visibilitychange', cancel) }
+    document.addEventListener('visibilitychange', cancel)
+    window.location.href = `instagram://user?username=${k.handle}`
+  } else if (k.soort === 'whatsapp') {
+    window.open(`https://wa.me/${k.nummer}?text=${encodeURIComponent(tekst)}`, '_blank')
+  } else if (k.soort === 'mail') {
+    const onderwerp = ONDERWERP[soortBericht] || 'Even checken'
+    window.location.href = `mailto:${k.mail}?subject=${encodeURIComponent(onderwerp)}&body=${encodeURIComponent(tekst)}`
+  }
 }

@@ -642,14 +642,17 @@ export default function KanbanBoard({
 
   const scrollToTop = () => window.scrollTo({ top: 0, behavior: 'smooth' })
 
-  // Hot leads altijd bovenaan hun sectie, wie vandaag al opgevolgd is
+  // Op te volgen leads bovenaan, dan hot, wie vandaag al opgevolgd is
   // onderaan (4 dec 2026, Kersten). Binnen elke groep blijft de gekozen
   // sortering staan (sort is stabiel).
   const getSortedLeads = (section) => {
     const vandaag = new Date().toDateString()
+    // Volgorde: opvolgen (gouden bolletje, hot eerst) → hot → rest → vandaag gedaan.
     const rang = (l) => {
-      if (l.last_followup_sent_at && new Date(l.last_followup_sent_at).toDateString() === vandaag) return 2
-      return l.lead_temperature === 'hot' ? 0 : 1
+      if (l.last_followup_sent_at && new Date(l.last_followup_sent_at).toDateString() === vandaag) return 4
+      const hot = l.lead_temperature === 'hot'
+      if (opvolgStatus(l, section.title)) return hot ? 0 : 1
+      return hot ? 2 : 3
     }
     return sorteerSectie(section).sort((a, b) => rang(a) - rang(b))
   }
