@@ -2404,10 +2404,11 @@ export default function KanbanBoard({
 
             {/* SOP — op de plek van de oude Ads-knop (4 dec 2026). Ads zit nu in
                 het Stats-scherm; op telefoon nog rechts in de sectie-slider. */}
+            {/* Telefoon: SOP vooraan (links) in de balk via order, lijntje erachter. */}
             {onOpenSOP && (<>
-            <span style={{ width: 1, alignSelf: 'stretch', background: 'rgba(255,255,255,0.1)' }} />
+            <span style={{ width: 1, alignSelf: 'stretch', background: 'rgba(255,255,255,0.1)', order: isMobile ? -1 : undefined }} />
             <button onClick={onOpenSOP} title={isMobile ? 'SOP' : (sopOpen ? 'SOP inklappen' : 'SOP rechts openen')} aria-label="SOP" aria-pressed={sopOpen}
-              style={{ flexShrink: 0, display: 'flex', alignItems: 'center', gap: 5, padding: '0 0.7rem', minWidth: isMobile ? 44 : undefined, justifyContent: 'center', background: sopOpen ? '#fff' : 'transparent', border: 'none', color: sopOpen ? '#000' : '#fff', fontSize: '0.72rem', fontWeight: 800, cursor: 'pointer', minHeight: 34, touchAction: 'manipulation', WebkitTapHighlightColor: 'transparent' }}>
+              style={{ order: isMobile ? -2 : undefined, flexShrink: 0, display: 'flex', alignItems: 'center', gap: 5, padding: '0 0.7rem', minWidth: isMobile ? 44 : undefined, justifyContent: 'center', background: sopOpen ? '#fff' : 'transparent', border: 'none', color: sopOpen ? '#000' : '#fff', fontSize: '0.72rem', fontWeight: 800, cursor: 'pointer', minHeight: 34, touchAction: 'manipulation', WebkitTapHighlightColor: 'transparent' }}>
               {isMobile ? (
                 <span style={{ display: 'inline-flex', flexDirection: 'column', alignItems: 'center', gap: 1, lineHeight: 1 }}>
                   <BookOpen size={17} />

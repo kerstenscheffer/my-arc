@@ -10,7 +10,7 @@
 
 import { useState, useEffect, useLayoutEffect, useRef } from 'react'
 import { createPortal } from 'react-dom'
-import { Pause, Play, Square, X } from 'lucide-react'
+import { Pause, Play, Square, X, Check } from 'lucide-react'
 import { colors } from '../../ui/tokens'
 // Met extensie: ginoTimer.js en GinoTimer.jsx botsen anders op macOS (hoofdletterongevoelig).
 import { useGinoTimer, speelGeluid, klok, KIES_EVENT, openTimerKiezer } from './ginoTimer.js'
@@ -285,6 +285,8 @@ function TimerVak({ timer }) {
                 {gepauzeerd ? <Play size={22} strokeWidth={2.8} /> : <Pause size={22} strokeWidth={2.8} />}
               </button>
               <button type="button" onClick={() => timer.verleng(10)} aria-label="10 minuten erbij" title="10 minuten erbij" style={{ ...TIK, minHeight: 36, minWidth: 40, fontSize: '0.85rem', fontWeight: 900 }}>+10</button>
+              {/* Klaar vóór de tijd op is: afvinken en meteen de volgende kiezen (4 dec 2026) */}
+              <button type="button" disabled={bezig} onClick={afvinken} aria-label="Afvinken en volgende taak" title={mislukt ? 'Afvinken mislukt, probeer opnieuw' : 'Afvinken → volgende'} style={{ ...TIK, minHeight: 36, minWidth: 40, color: mislukt ? colors.danger : GROEN, opacity: bezig ? 0.5 : 1 }}><Check size={22} strokeWidth={3.2} /></button>
               <button type="button" onClick={() => setBevestig(true)} aria-label="Stoppen" title="Stoppen" style={{ ...TIK, minHeight: 36, minWidth: 40 }}><Square size={19} strokeWidth={3} /></button>
             </div>
           )}
