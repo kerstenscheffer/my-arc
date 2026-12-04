@@ -47,7 +47,8 @@
 import { useState, useEffect, useRef, useLayoutEffect, useCallback, useMemo } from 'react'
 import { createPortal } from 'react-dom'
 import { paginaVoorGino } from '../../lib/huidigePagina'
-import { ArrowUp, Copy, Check, Mic, Lock, Database, Laptop, ImagePlus, X, SquarePen, History, MoreHorizontal, RotateCw, Volume2, Eye, ScanEye, Grid2x2, ThumbsUp, ThumbsDown, Paperclip, FileText, ChevronDown, ShieldCheck, Minimize2, Maximize2, PanelRightClose, StickyNote } from 'lucide-react'
+import { openTimerKiezer } from './ginoTimer.js'
+import { ArrowUp, Copy, Check, Mic, Lock, Database, Laptop, ImagePlus, X, SquarePen, History, MoreHorizontal, RotateCw, Volume2, Eye, ScanEye, Grid2x2, ThumbsUp, ThumbsDown, Paperclip, FileText, ChevronDown, ShieldCheck, Minimize2, Maximize2, PanelRightClose, StickyNote, Timer } from 'lucide-react'
 import { supabase } from '../../lib/supabase'
 import { waNummer } from './berichtTekst'
 import { colors } from '../../ui/tokens'
@@ -2831,6 +2832,13 @@ export default function BusinessChat({ context, onBezig, onVisueel, onKalender, 
                         {zwevend && (
                           <button onClick={() => { setMenu(false); kijkMee() }} disabled={kijkBezig} title="Stuur een screenshot van deze pagina mee" style={menuRegel}>
                             <ScanEye size={15} /> <span style={{ flex: 1 }}>Kijk mee met deze pagina</span>
+                          </button>
+                        )}
+                        {/* Timer starten vanaf elke pagina (4 dec 2026, Kersten): opent de
+                            kiezer van de grote timer (TimerOverlay in App.jsx). */}
+                        {!beperkt && (
+                          <button onClick={() => { setMenu(false); openTimerKiezer() }} style={menuRegel}>
+                            <Timer size={15} /> <span style={{ flex: 1 }}>Timer</span>
                           </button>
                         )}
                         {/* Prioriteiten openen vanaf elke pagina waar Gino staat. */}

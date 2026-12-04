@@ -52,14 +52,12 @@ import { metStand, laadStandPerDag, standVoorGino, STANDEN, STAND_KLEUR, zonderT
 import ContentPreview from './ContentPreview'
 import { StandChip, StandLegenda } from './contentStatus'
 // Met extensie: GinoTimer.jsx en ginoTimer.js botsen anders op macOS (hoofdletterongevoelig).
-import { TimerKiezer, TimerBlok } from './GinoTimer.jsx'
-import { useGinoTimer, speelGeluid, gewerktMinuten } from './ginoTimer.js'
-import { schrijfPlan, wijzigStap } from './projectStappen'
-import ProductivityService from '../productivity/ProductivityService'
+import { TimerKiezer } from './GinoTimer.jsx'
+import { useGinoTimer } from './ginoTimer.js'
+import { logTimerTijd } from './timerActies'
 import PrioriteitenMatrix from './PrioriteitenMatrix'
 
 const contentService = new ContentPlanningService(supabase)
-const productivityService = new ProductivityService(supabase)
 
 const C = {
   bg: colors.bg,
@@ -972,44 +970,15 @@ export default function BusinessOS({ isMobile, beperkt = false, zwevend = false 
   useEffect(() => {
     if (!timer.af) return undefined
     setWekker(true)
-    speelGeluid()
     const t = setTimeout(() => setWekker(false), 2800)
     return () => clearTimeout(t)
   }, [timer.af])
-  // Gewerkte tijd op een productivity_task: zelfde tijdlog als de CoachHub-timer.
-  const logTimerTijd = async (s) => {
-    if (s?.taak?.soort !== 'taak') return
-    const min = gewerktMinuten(s)
-    if (min < 1) return
-    const { data } = await supabase.auth.getUser().then(r => r, () => ({ data: null }))
-    if (data?.user?.id) await productivityService.logTime(data.user.id, s.taak.id, s.taak.titel, null, min)
-  }
+  // Starten via de gedeelde acties (timerActies.js); de grote timer zelf
+  // (TimerOverlay, App.jsx) staat op elke pagina en regelt stoppen en afvinken.
   const startTimer = (taak, minuten) => {
     if (timer.stand) logTimerTijd(timer.stand)
     setBlad(null)
     timer.start(taak, minuten)
-  }
-  const stopTimer = () => {
-    const s = timer.stand
-    timer.sluit()
-    logTimerTijd(s)
-  }
-  // Bordkaart via projectStappen (leest het plan vlak voor het schrijven opnieuw, alleen die kaart);
-  // productivity_task via het Vandaag-afvinken (status completed + completed_at); eigen taak: alleen sluiten.
-  const vinkTimerAf = async () => {
-    const s = timer.stand
-    if (!s) return true
-    const { taak } = s
-    let ok = true
-    if (taak.soort === 'kaart') {
-      ok = (await schrijfPlan(supabase, taak.projectId, wijzigStap(taak.id, { klaar: true }))).ok
-    } else if (taak.soort === 'taak') {
-      ok = await vandaag.vinkAf({ id: taak.id, title: taak.titel, scheduled_date: taak.scheduled_date || null })
-    }
-    if (!ok) return false
-    timer.sluit()
-    logTimerTijd(s)
-    return true
   }
   useEffect(() => { if (blad === 'schermen') laadSchermenNu() }, [blad, laadSchermenNu])
   const content = useContent()
@@ -1587,10 +1556,6 @@ export default function BusinessOS({ isMobile, beperkt = false, zwevend = false 
               <Reactor zonderNaam={isMini || telefoonKlein} klikTitel={isZij ? 'Gino openen' : null} pct={pctDoel} maat={isMini ? 64 : telefoonKlein ? KLEIN_BOL : maat} bezig={denkt} praat={spreekt || herinnertPraat} stemAan={stemAan} fout={stemFout} wekker={wekker} melding={stemMelding} onKlik={isZij ? () => zetZijkant(false) : klikRing} />
               {!isZij && <GinoHerinnering maat={isMini ? 64 : telefoonKlein ? KLEIN_BOL : maat} isMobile={isMobile} onPraat={setHerinnertPraat} kaart={isMini || telefoonKlein} onder={!telefoonKlein && (miniPos?.y ?? 999) < 240} />}
             </div>
-            {!beperkt && (
-              <TimerBlok key={timer.stand?.taak?.titel || ''} timer={timer} onAfvinken={vinkTimerAf} onStop={stopTimer}
-                plek={isZij ? (zijLinks ? 'onder-links' : 'onder-rechts') : isMini || telefoonKlein ? 'links' : 'boven'} />
-            )}
           </div>
 
           {/* ── Chat: de ring praat ── */}

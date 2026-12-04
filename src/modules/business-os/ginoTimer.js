@@ -21,11 +21,19 @@ const leesStand = () => {
     return s?.taak && s.totaal > 0 ? s : null
   } catch { return null }
 }
+// Zelfde tabblad: 'storage' vuurt alleen in andere tabbladen. Dit event houdt
+// de grote timer (TimerOverlay, overal in de app) en Business OS gelijk.
+export const TIMER_EVENT = 'gino-timer-stand'
+// Kiezer openen vanaf elke plek (puntjesmenu van Gino): TimerOverlay luistert.
+export const KIES_EVENT = 'gino-timer-kies'
+export const TIMER_SLEUTEL = KEY
+export const openTimerKiezer = () => { try { window.dispatchEvent(new Event(KIES_EVENT)) } catch { /* geen window */ } }
 const bewaarStand = (s) => {
   try {
     if (s) localStorage.setItem(KEY, JSON.stringify(s))
     else localStorage.removeItem(KEY)
   } catch { /* privé-venster */ }
+  try { window.dispatchEvent(new Event(TIMER_EVENT)) } catch { /* geen window */ }
 }
 
 export const restVan = (s, nu = Date.now()) => (!s ? 0 : s.eind ? Math.max(0, s.eind - nu) : Math.max(0, s.rest || 0))
@@ -76,9 +84,13 @@ export function useGinoTimer() {
 
   // Ander tabblad startte of stopte een timer.
   useEffect(() => {
-    const opOpslag = (e) => { if (e.key === KEY) { setStand(leesStand()); setNu(Date.now()) } }
+    const opOpslag = (e) => { if (!e.key || e.key === KEY) { setStand(leesStand()); setNu(Date.now()) } }
     window.addEventListener('storage', opOpslag)
-    return () => window.removeEventListener('storage', opOpslag)
+    window.addEventListener(TIMER_EVENT, opOpslag)
+    return () => {
+      window.removeEventListener('storage', opOpslag)
+      window.removeEventListener(TIMER_EVENT, opOpslag)
+    }
   }, [])
 
   const loopt = !!stand?.eind

@@ -13,6 +13,7 @@ import DatabaseService from './services/DatabaseService'
 import { LanguageProvider } from './contexts/LanguageContext'
 import PWAInstaller from './components/PWAInstaller'
 import UpdateModal from './components/UpdateModal'
+import TimerPoort from './modules/business-os/TimerPoort'
 import pushNotificationService from './services/PushNotificationService'
 
 // Pagina's als losse stukken (zie main.jsx voor het laadscherm).
@@ -598,6 +599,7 @@ function App() {
             <ClientDashboard onLogout={handleLogout} />
             <PWAInstaller />
             <UpdateModal db={db} />
+            <TimerPoort />
           </LanguageProvider>
         )
       } else {
@@ -608,12 +610,14 @@ function App() {
                 <CoachHubV2 onLogout={handleLogout} />
                 <PWAInstaller />
                 <UpdateModal db={db} />
+                <TimerPoort />
               </>
             ) : (
               <>
                 <CoachHub onLogout={handleLogout} />
                 <PWAInstaller />
                 <UpdateModal db={db} />
+                <TimerPoort />
               </>
             )}
           </LanguageProvider>
@@ -645,6 +649,7 @@ function App() {
         <ClientDashboard onLogout={handleLogout} />
         <PWAInstaller />
         <UpdateModal db={db} />
+        <TimerPoort />
       </LanguageProvider>
     )
   } else {
@@ -655,12 +660,14 @@ function App() {
             <CoachHubV2 onLogout={handleLogout} />
             <PWAInstaller />
             <UpdateModal db={db} />
+            <TimerPoort />
           </>
         ) : (
           <>
             <CoachHub onLogout={handleLogout} />
             <PWAInstaller />
             <UpdateModal db={db} />
+            <TimerPoort />
           </>
         )}
       </LanguageProvider>
