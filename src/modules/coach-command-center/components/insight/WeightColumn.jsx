@@ -133,8 +133,9 @@ export default function WeightColumn({ client, weightData, circumData, photos, c
             </div>
           )}
           <button onClick={onOpenVenster || undefined} title="Gewicht: grafiek, doel en wegingen" aria-label="Gewicht openen"
-            style={{ flexShrink: 0, width: 36, height: 36, padding: 0, borderRadius: 10, background: 'transparent', border: 'none', color: '#fff', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+            style={{ flexShrink: 0, width: 38, height: 42, padding: 0, borderRadius: 10, background: 'transparent', border: 'none', color: '#fff', cursor: 'pointer', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center' }}>
             <LineChart size={18} strokeWidth={2.4} />
+            <span aria-hidden="true" style={{ fontSize: 8.5, fontWeight: 900, letterSpacing: '0.04em', lineHeight: 1, marginTop: 2 }}>GEW</span>
           </button>
         </div>,
         strookSlot

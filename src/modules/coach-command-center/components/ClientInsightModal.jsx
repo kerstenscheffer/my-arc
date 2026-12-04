@@ -14,6 +14,7 @@ import ConceptenWachten from './insight/ConceptenWachten'
 import ClientJourneyTimeline from '../../client-journey/ClientJourneyTimeline'
 import CoachingLogModal from './CoachingLogModal'
 import CoachingPeriodPanel from './CoachingPeriodPanel'
+import VolgendeCallBalk from './VolgendeCallBalk'
 import LooptijdKort from './LooptijdKort'
 import BijsturingBalk from './BijsturingBalk'
 import { isOnbeperkt } from './trajectPeriode'
@@ -31,9 +32,14 @@ import PhotoCompareModal from '../../progress/components/PhotoCompareModal'
 // Kopknop: kaal icoon, geen vak eromheen. Vier omkaderde knoppen met tekst
 // namen de halve kopregel in; als icoon met tooltip is het even duidelijk en
 // veel rustiger. Raakvlak blijft 32px zodat het op een telefoon te tikken is.
+// Afkorting onder het icoon (4 dec 2026, Kersten): "LOG", "INT"… zodat je ziet
+// welke knop wat is, zoals SOP op het leadbord.
+const KopAfk = ({ t }) => (
+  <span aria-hidden="true" style={{ fontSize: 8.5, fontWeight: 900, letterSpacing: '0.04em', lineHeight: 1, marginTop: 2, color: 'inherit', whiteSpace: 'nowrap' }}>{t}</span>
+)
 const kopKnop = (primair = false) => ({
-  display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
-  width: 32, height: 32, padding: 0,
+  display: 'inline-flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
+  width: 34, height: 40, padding: 0,
   background: 'none', border: 'none',
   color: primair ? '#fff' : 'rgba(255,255,255,0.55)',
   cursor: 'pointer', flexShrink: 0,
@@ -230,13 +236,13 @@ export default function ClientInsightModal({ isOpen, onClose, client, isMobile, 
 
   const VENSTER_SECTIES = ['logboek', 'data', 'checkin', 'journey']
   const SECTIES = [
-    { id: 'logboek', label: 'Logboek',  icon: BookOpen },
-    { id: 'weight',  label: 'Gewicht',  icon: Scale },
-    { id: 'workout', label: 'Training', icon: Dumbbell },
-    { id: 'meals',   label: 'Voeding',  icon: UtensilsCrossed },
-    { id: 'data',    label: 'Gegevens', icon: User },
-    { id: 'checkin', label: 'Check-in', icon: ClipboardCheck },
-    { id: 'journey', label: 'Journey',  icon: TrendingUp },
+    { id: 'logboek', label: 'Logboek',  icon: BookOpen, afk: 'LOG' },
+    { id: 'weight',  label: 'Gewicht',  icon: Scale, afk: 'GEW' },
+    { id: 'workout', label: 'Training', icon: Dumbbell, afk: 'TRN' },
+    { id: 'meals',   label: 'Voeding',  icon: UtensilsCrossed, afk: 'VOED' },
+    { id: 'data',    label: 'Gegevens', icon: User, afk: 'GEG' },
+    { id: 'checkin', label: 'Check-in', icon: ClipboardCheck, afk: 'CHK' },
+    { id: 'journey', label: 'Journey',  icon: TrendingUp, afk: 'JRN' },
   ]
 
   // Eén definitie per sectie voor desktop én mobiel. Stond eerder twee keer
@@ -414,8 +420,8 @@ export default function ClientInsightModal({ isOpen, onClose, client, isMobile, 
                           aria-pressed={aan}
                           style={{
                             position: 'relative',
-                            width: 36, height: 36, padding: 0, borderRadius: 10,
-                            display: 'flex', alignItems: 'center', justifyContent: 'center',
+                            width: 38, height: 42, padding: 0, borderRadius: 10,
+                            display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
                             background: aan ? 'rgba(255,255,255,0.1)' : 'transparent',
                             border: 'none',
                             color: aan ? '#fff' : 'rgba(255,255,255,0.4)',
@@ -424,6 +430,7 @@ export default function ClientInsightModal({ isOpen, onClose, client, isMobile, 
                           }}
                         >
                           <Icoon size={18} strokeWidth={aan ? 2.6 : 2.2} />
+                          <KopAfk t={sec.afk} />
                           {isCheckin && checkinNieuw > 0 && (
                             <span aria-hidden="true" style={{ position: 'absolute', top: 6, right: 6, width: 8, height: 8, borderRadius: '50%', background: '#10b981', boxShadow: '0 0 0 2px #0a0a0a' }} />
                           )}
@@ -438,8 +445,12 @@ export default function ClientInsightModal({ isOpen, onClose, client, isMobile, 
                   </div>
 
                   {/* Looptijd: lijn altijd zichtbaar, knoppen in een dropdown. */}
-                  <div style={{ position: 'relative', flexShrink: 0 }}>
-                    <LooptijdKort client={effectiveClient} open={looptijdOpen} onClick={() => setLooptijdOpen(v => !v)} />
+                  <div style={{ position: 'relative', flexShrink: 0, display: 'flex', flexDirection: 'column', alignItems: 'flex-start' }}>
+                    {/* Volgende call boven de trajectlijn (4 dec 2026) */}
+                    <VolgendeCallBalk client={effectiveClient} />
+                    <div style={{ marginTop: -7 }}>
+                      <LooptijdKort client={effectiveClient} open={looptijdOpen} onClick={() => setLooptijdOpen(v => !v)} />
+                    </div>
                     {looptijdOpen && (
                       <>
                         {/* Klik ernaast = dicht. Een vlak i.p.v. een document-
@@ -486,15 +497,15 @@ export default function ClientInsightModal({ isOpen, onClose, client, isMobile, 
                     <button onClick={dagCheck.onWissel} disabled={dagCheck.bezig}
                       title={dagCheck.gehad ? 'Vandaag afgevinkt — klik om terug te draaien' : 'Vandaag afvinken'}
                       style={{ ...kopKnop(), color: dagCheck.gehad ? '#10b981' : 'rgba(255,255,255,0.45)', opacity: dagCheck.bezig ? 0.5 : 1 }}>
-                      {dagCheck.gehad ? <CheckCircle2 size={17} /> : <Circle size={17} />}
+                      {dagCheck.gehad ? <CheckCircle2 size={17} /> : <Circle size={17} />}<KopAfk t="VINK" />
                     </button>
                   )}
                   <button onClick={() => setShowIntake(true)} title="Bekijk intake" style={kopKnop()}>
-                    <ClipboardCheck size={17} />
+                    <ClipboardCheck size={17} /><KopAfk t="INT" />
                   </button>
                   {onSwitchToClientView && (
                     <button onClick={() => { onClose(); onSwitchToClientView(effectiveClient) }} title="Meekijken op de pagina van de klant" style={kopKnop()}>
-                      <Eye size={17} />
+                      <Eye size={17} /><KopAfk t="KIJK" />
                     </button>
                   )}
                   <button onClick={onClose} title="Sluiten" style={kopKnop()}>
@@ -533,28 +544,28 @@ export default function ClientInsightModal({ isOpen, onClose, client, isMobile, 
                 {dagCheck && (
                   <button onClick={dagCheck.onWissel} disabled={dagCheck.bezig}
                     title={dagCheck.gehad ? 'Vandaag afgevinkt — tik om terug te draaien' : 'Vandaag afvinken'}
-                    style={{ ...kopKnop(), width: 34, height: 34, color: dagCheck.gehad ? '#10b981' : 'rgba(255,255,255,0.45)', opacity: dagCheck.bezig ? 0.5 : 1 }}>
-                    {dagCheck.gehad ? <CheckCircle2 size={17} /> : <Circle size={17} />}
+                    style={{ ...kopKnop(), width: 34, height: 40, color: dagCheck.gehad ? '#10b981' : 'rgba(255,255,255,0.45)', opacity: dagCheck.bezig ? 0.5 : 1 }}>
+                    {dagCheck.gehad ? <CheckCircle2 size={17} /> : <Circle size={17} />}<KopAfk t="VINK" />
                   </button>
                 )}
-                <button onClick={() => setShowIntake(true)} title="Bekijk intake" style={{ ...kopKnop(), width: 34, height: 34 }}>
-                  <ClipboardCheck size={17} />
+                <button onClick={() => setShowIntake(true)} title="Bekijk intake" style={{ ...kopKnop(), width: 34, height: 40 }}>
+                  <ClipboardCheck size={17} /><KopAfk t="INT" />
                 </button>
-                <button onClick={() => setShowAgenda(v => !v)} title="Agenda" style={{ ...kopKnop(), width: 34, height: 34 }}>
-                  <CalendarDays size={17} />
+                <button onClick={() => setShowAgenda(v => !v)} title="Agenda" style={{ ...kopKnop(), width: 34, height: 40 }}>
+                  <CalendarDays size={17} /><KopAfk t="AGE" />
                 </button>
-                <button onClick={() => setShowMaaltijden(v => !v)} title="Voedingsplan van de klant" style={{ ...kopKnop(), width: 34, height: 34 }}>
-                  <UtensilsCrossed size={17} />
+                <button onClick={() => setShowMaaltijden(v => !v)} title="Voedingsplan van de klant" style={{ ...kopKnop(), width: 34, height: 40 }}>
+                  <UtensilsCrossed size={17} /><KopAfk t="VOED" />
                 </button>
-                <button onClick={() => toggleSectie('logboek')} title="Logboek" style={{ ...kopKnop(), width: 34, height: 34 }}>
-                  <BookOpen size={17} />
+                <button onClick={() => toggleSectie('logboek')} title="Logboek" style={{ ...kopKnop(), width: 34, height: 40 }}>
+                  <BookOpen size={17} /><KopAfk t="LOG" />
                 </button>
-                <button onClick={() => setShowNotify(true)} title="Stuur notificatie" style={{ ...kopKnop(true), width: 34, height: 34 }}>
-                  <Bell size={17} strokeWidth={2.4} />
+                <button onClick={() => setShowNotify(true)} title="Stuur notificatie" style={{ ...kopKnop(true), width: 34, height: 40 }}>
+                  <Bell size={17} strokeWidth={2.4} /><KopAfk t="MELD" />
                 </button>
                 {onSwitchToClientView && (
-                  <button onClick={() => { onClose(); onSwitchToClientView(effectiveClient) }} title="Meekijken op de pagina van de klant" style={{ ...kopKnop(), width: 34, height: 34 }}>
-                    <Eye size={17} />
+                  <button onClick={() => { onClose(); onSwitchToClientView(effectiveClient) }} title="Meekijken op de pagina van de klant" style={{ ...kopKnop(), width: 34, height: 40 }}>
+                    <Eye size={17} /><KopAfk t="KIJK" />
                   </button>
                 )}
                 <button onClick={onClose} title="Sluiten" style={{ ...kopKnop(), width: 36, height: 36 }}>
@@ -564,7 +575,10 @@ export default function ClientInsightModal({ isOpen, onClose, client, isMobile, 
               {/* ═══ LOOPTIJD — achter één regel, niet standaard open ═══ */}
               {/* Dicht is dit één regel van 30px in plaats van een blok met
                   balken; op een telefoon scheelt dat het halve eerste scherm. */}
-              <div style={{ flexShrink: 0, display: 'flex', padding: '0.1rem 0.25rem', borderBottom: '1px solid rgba(255,255,255,0.06)' }}>
+              <div style={{ flexShrink: 0, display: 'flex', padding: '0.15rem 0.25rem 0' }}>
+                <VolgendeCallBalk client={effectiveClient} isMobile />
+              </div>
+              <div style={{ flexShrink: 0, display: 'flex', padding: '0 0.25rem 0.1rem', marginTop: -6, borderBottom: '1px solid rgba(255,255,255,0.06)' }}>
                 <LooptijdKort client={effectiveClient} open={looptijdOpen} onClick={() => setLooptijdOpen(v => !v)} isMobile />
               </div>
               {looptijdOpen && (
