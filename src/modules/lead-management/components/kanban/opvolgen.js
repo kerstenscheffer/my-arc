@@ -11,9 +11,10 @@
 const DAG = 86400000
 
 // Per soort sectie: na hoeveel dagen stilte opvolgen, en met welk bericht.
-// {naam} wordt de voornaam (of weggelaten als die er niet is).
+// {naam} wordt de voornaam (of weggelaten als die er niet is), {dagdeel}
+// morgen/middag/avond.
 const REGELS = [
-  { id: 'menu',     test: t => t.includes('mijn menu'),          dagen: 2, bericht: 'Hey {naam}! Hoe bevalt het menu tot nu toe? Al iets uitgeprobeerd?' },
+  { id: 'menu',     test: t => t.includes('mijn menu'),          dagen: 2, bericht: 'Een hele goede {dagdeel} {naam}, ik zag dat het gelukt was om het week menu te ontvangen. Top man.\nGaat dat je helpen richting je doel denk je?' },
   { id: 'split',    test: t => t.includes('mijn split'),         dagen: 2, bericht: 'Hey {naam}! Hoe gaat het met de split? Al een paar trainingen gedaan?' },
   { id: 'gidsen',   test: t => t.includes('gids'),               dagen: 2, bericht: 'Hey {naam}! Heb je de gids al kunnen lezen? Wat vond je ervan?' },
   { id: 'ad',       test: t => t.includes('ad lead'),            dagen: 1, bericht: 'Hey {naam}! Je liet je gegevens achter via mijn advertentie. Waar ben je nu het meest mee bezig?' },
@@ -71,7 +72,11 @@ export function opvolgStatus(lead, sectieTitel, tool = null) {
   const dagenStil = Math.floor((Date.now() - laatst) / DAG)
   if (dagenStil < regel.dagen) return null
   const naam = voornaam(tool?.naam ? { first_name: tool.naam } : lead)
-  const bericht = regel.bericht.replace(' {naam}', naam ? ` ${naam}` : '')
+  const uur = new Date().getHours()
+  const dagdeel = uur < 12 ? 'morgen' : uur < 18 ? 'middag' : 'avond'
+  const bericht = regel.bericht
+    .replace(' {naam}', naam ? ` ${naam}` : '')
+    .replace('{dagdeel}', dagdeel)
   return { bericht, dagenStil, soort: regel.id }
 }
 
