@@ -11,8 +11,24 @@ import {
   MessageCircle, Plus, Minus,
   ArrowLeftCircle, Clock, CheckCircle, Circle, Flame,
   Info, FileText, Send, Gift, FolderInput, ChevronDown, Trash2, Target,
-  Mars, Venus, VenusAndMars, AtSign,
+  Mars, Venus, VenusAndMars, AtSign, Instagram,
 } from 'lucide-react'
+
+// Insta-gebruikersnaam van een lead: het eigen veld, anders de naam (bij
+// volgers is de naam de gebruikersnaam). Alleen als het een geldige naam is.
+const instaHandle = (lead) => {
+  const h = String(lead?.instagram_handle || lead?.first_name || '').trim().replace(/^@/, '').toLowerCase()
+  return /^[a-z0-9._]{1,30}$/.test(h) ? h : ''
+}
+
+// Opent het profiel: eerst de app, lukt dat niet binnen 800ms dan de website.
+const openInstaProfiel = (handle) => {
+  const web = `https://www.instagram.com/${handle}`
+  const timer = setTimeout(() => { window.open(web, '_blank') }, 800)
+  const cancel = () => { clearTimeout(timer); document.removeEventListener('visibilitychange', cancel) }
+  document.addEventListener('visibilitychange', cancel)
+  window.location.href = `instagram://user?username=${handle}`
+}
 
 // De drie standen van de geslacht-knop, in de volgorde waarin je er met
 // klikken doorheen loopt. Leeg = nog niet bekend, en dat is de beginstand.
@@ -89,6 +105,9 @@ const LEAD_MAGNET_OPTIONS = [
   'Grocery List'
 ]
 
+// Eén klik = één stap warmer; na hot begint het weer bij koud.
+const VOLGENDE_TEMP = { cold: 'warm', warm: 'hot', hot: 'cold' }
+
 const TEMP_CONFIG = {
   cold: { label: 'KOUD', color: '#3b82f6', bg: 'rgba(59,130,246,0.12)', border: 'rgba(59,130,246,0.25)' },
   warm: { label: 'WARM', color: '#f59e0b', bg: 'rgba(245,158,11,0.12)', border: 'rgba(245,158,11,0.25)' },
@@ -157,10 +176,7 @@ export default function KanbanCard({
   const [geslacht, setGeslacht] = useState(lead.gender || '')
   const goalBtnRef = useRef(null)
   const goalMenuRef = useRef(null)
-  const [showTempDropdown, setShowTempDropdown] = useState(false)
-  const [tempPos, setTempPos] = useState({ top: 0, left: 0 })
   const tempBtnRef = useRef(null)
-  const tempMenuRef = useRef(null)
   // Lokale temperatuur zodat een keuze meteen zichtbaar is (optimistisch),
   // ook al werkt de parent de lead-prop pas later bij.
   const [localTemp, setLocalTemp] = useState(lead.lead_temperature || 'cold')
@@ -285,28 +301,6 @@ export default function KanbanCard({
   }, [showGoalDropdown])
 
   useEffect(() => { setLeadGoal(lead.lead_goal || '') }, [lead.lead_goal])
-
-  // Temp-dropdown (cold/warm/hot) is óók fixed-geportald → zelfde sluit-logica.
-  useEffect(() => {
-    if (!showTempDropdown) return
-    const handleClickOutside = (event) => {
-      const inBtn = tempBtnRef.current && tempBtnRef.current.contains(event.target)
-      const inMenu = tempMenuRef.current && tempMenuRef.current.contains(event.target)
-      if (!inBtn && !inMenu) setShowTempDropdown(false)
-    }
-    const closeOnScroll = (ev) => {
-      if (tempMenuRef.current && tempMenuRef.current.contains(ev.target)) return
-      setShowTempDropdown(false)
-    }
-    document.addEventListener('mousedown', handleClickOutside)
-    document.addEventListener('touchstart', handleClickOutside)
-    window.addEventListener('scroll', closeOnScroll, true)
-    return () => {
-      document.removeEventListener('mousedown', handleClickOutside)
-      document.removeEventListener('touchstart', handleClickOutside)
-      window.removeEventListener('scroll', closeOnScroll, true)
-    }
-  }, [showTempDropdown])
 
   const openMoveDropdown = (e) => {
     e.stopPropagation()
@@ -589,17 +583,8 @@ export default function KanbanCard({
   // ============================================
   // NEW: Quick temperature toggle
   // ============================================
-  const openTempDropdown = (e) => {
-    e.stopPropagation()
-    if (showTempDropdown) { setShowTempDropdown(false); return }
-    const r = tempBtnRef.current?.getBoundingClientRect()
-    if (r) setTempPos({ top: r.bottom + 4, left: r.left })
-    setShowTempDropdown(true)
-  }
-
   const handleTempSelect = async (value, e) => {
     e.stopPropagation()
-    setShowTempDropdown(false)
     if (value === localTemp) return
     const prev = localTemp
     setLocalTemp(value)  // direct zichtbaar
@@ -679,7 +664,7 @@ export default function KanbanCard({
             }}
             title={verbergNaam ? 'Naam verborgen voor een screenshot' : 'Klik om naam te kopiëren'}
             style={{
-              flex: 1, position: 'relative',
+              flex: '0 1 auto', minWidth: 0, position: 'relative',
               fontSize: isMobile ? '0.8rem' : '0.85rem',
               fontWeight: '700',
               color: nameCopied
@@ -711,13 +696,31 @@ export default function KanbanCard({
             )}
           </span>
 
-          {/* Temperatuur-dropdown (cold/warm/hot) — standaard cold; één klik om
-              op warm/hot te zetten. Fixed-geportald zodat 'ie niet onder de
-              card valt. */}
+          {/* Insta-knop: opent het profiel van deze lead. */}
+          {instaHandle(lead) && (
+            <button
+              data-no-click
+              onClick={(e) => { e.stopPropagation(); openInstaProfiel(instaHandle(lead)) }}
+              title={`Open @${instaHandle(lead)} op Instagram`}
+              style={{
+                flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center',
+                width: isMobile ? 28 : 24, height: isMobile ? 28 : 24, padding: 0,
+                background: 'transparent', border: 'none',
+                color: '#fff', cursor: 'pointer',
+                touchAction: 'manipulation', WebkitTapHighlightColor: 'transparent',
+              }}
+            >
+              <Instagram size={isMobile ? 15 : 13} strokeWidth={2.4} />
+            </button>
+          )}
+          <div style={{ flex: 1 }} />
+
+          {/* Temperatuur-knop: elke klik één stap verder (koud → warm → hot → koud). */}
           <button
             ref={tempBtnRef}
             data-no-click
-            onClick={openTempDropdown}
+            onClick={(e) => handleTempSelect(VOLGENDE_TEMP[temp] || 'warm', e)}
+            title="Klik: koud → warm → hot → koud"
             style={{
               display: 'inline-flex', alignItems: 'center', gap: 4,
               padding: '2px 7px',
@@ -737,34 +740,7 @@ export default function KanbanCard({
             {/* Alleen een stip houdt de kleur; het vak eromheen schreeuwde. */}
             <span style={{ width: 6, height: 6, borderRadius: '50%', background: tempConfig.color, flexShrink: 0 }} />
             {tempConfig.label}
-            <ChevronDown size={9} style={{ flexShrink: 0, opacity: 0.5 }} />
           </button>
-          {showTempDropdown && createPortal(
-            <div
-              ref={tempMenuRef}
-              onClick={(e) => e.stopPropagation()}
-              style={{ position: 'fixed', top: tempPos.top, left: tempPos.left, background: '#111', border: '1px solid rgba(255,255,255,0.12)', borderRadius: '6px', boxShadow: '0 10px 30px rgba(0,0,0,0.7)', zIndex: 2147483600, minWidth: '110px', overflow: 'hidden' }}
-            >
-              {['cold', 'warm', 'hot'].map(key => {
-                const cfg = TEMP_CONFIG[key]
-                const active = key === temp
-                return (
-                  <div
-                    key={key}
-                    onClick={(e) => handleTempSelect(key, e)}
-                    style={{ display: 'flex', alignItems: 'center', gap: '7px', padding: '7px 10px', cursor: 'pointer', borderBottom: '1px solid rgba(255,255,255,0.04)', fontSize: '0.7rem', fontWeight: 700, color: active ? cfg.color : 'rgba(255,255,255,0.8)', background: active ? cfg.bg : 'transparent' }}
-                    onMouseEnter={(e) => e.currentTarget.style.background = cfg.bg}
-                    onMouseLeave={(e) => e.currentTarget.style.background = active ? cfg.bg : 'transparent'}
-                  >
-                    <div style={{ width: '8px', height: '8px', borderRadius: '50%', background: cfg.color, flexShrink: 0 }} />
-                    {cfg.label}
-                    {active && <span style={{ marginLeft: 'auto', fontSize: '0.6rem', color: cfg.color }}>✓</span>}
-                  </div>
-                )
-              })}
-            </div>,
-            modalHost
-          )}
 
           {/* De dag-tellers ("{n}d" en "{n}d stil") zijn eruit: ze vertelden
               niets waar je op handelde en vulden de kaart. */}

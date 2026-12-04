@@ -21,6 +21,8 @@ set work_mem to '16MB'
 as $function$
 -- Alleen id's materialiseren en pas aan het eind de volle rij joinen, en de
 -- leads per sectie met group by i.p.v. een subquery per sectie: 440 → 95 ms.
+-- 4 dec 2026: 'gekoppelde_lead_naam' erbij (alleen op een tool-rij met
+-- gekoppelde_lead_id: de Instagram-naam van dezelfde man, zie tool-koppeling.sql).
 with zichtbaar as materialized (
   select l.id from call_leads l
   where l.deleted_at is null
@@ -49,7 +51,12 @@ sectie_leads as (
                    else jsonb_build_object('id', lm.id, 'name', lm.name) end,
                 'outreach_campaign', case when oc.id is null then null
                    else jsonb_build_object('id', oc.id, 'name', oc.name, 'variant_tag', oc.variant_tag) end
-              ) order by i.position, l.created_at desc) as leads
+              )
+           || case when l.gekoppelde_lead_id is null then '{}'::jsonb
+                   else coalesce((select jsonb_build_object('gekoppelde_lead_naam', trim(g.first_name))
+                                    from call_leads g
+                                   where g.id = l.gekoppelde_lead_id and g.deleted_at is null), '{}'::jsonb) end
+           order by i.position, l.created_at desc) as leads
   from items i
   join open_secties o on o.section_id = i.section_id
   join call_leads l on l.id = i.lead_id
@@ -71,7 +78,12 @@ select jsonb_build_object(
   'unassigned', jsonb_build_object(
     'lead_count', (select count(*) from unassigned_ids),
     'leads', case when (select count(*) from unassigned_ids) <= p_drempel
-      then (select coalesce(jsonb_agg(jsonb_strip_nulls(to_jsonb(l) - 'dm_node_history' - 'sales_call_notes') order by l.created_at desc), '[]'::jsonb)
+      then (select coalesce(jsonb_agg(jsonb_strip_nulls(to_jsonb(l) - 'dm_node_history' - 'sales_call_notes')
+                     || case when l.gekoppelde_lead_id is null then '{}'::jsonb
+                             else coalesce((select jsonb_build_object('gekoppelde_lead_naam', trim(g.first_name))
+                                              from call_leads g
+                                             where g.id = l.gekoppelde_lead_id and g.deleted_at is null), '{}'::jsonb) end
+                     order by l.created_at desc), '[]'::jsonb)
             from call_leads l join unassigned_ids u on u.id = l.id)
       else '[]'::jsonb end)
 );
@@ -87,8 +99,14 @@ returns jsonb
 language sql
 stable
 as $function$
+  -- 4 dec 2026: 'gekoppelde_lead_naam' erbij, zelfde als in get_kanban_board_lui.
   select case when p_section_id is null then (
-    select coalesce(jsonb_agg(jsonb_strip_nulls(to_jsonb(l) - 'dm_node_history' - 'sales_call_notes') order by l.created_at desc), '[]'::jsonb)
+    select coalesce(jsonb_agg(jsonb_strip_nulls(to_jsonb(l) - 'dm_node_history' - 'sales_call_notes')
+             || case when l.gekoppelde_lead_id is null then '{}'::jsonb
+                     else coalesce((select jsonb_build_object('gekoppelde_lead_naam', trim(g.first_name))
+                                      from call_leads g
+                                     where g.id = l.gekoppelde_lead_id and g.deleted_at is null), '{}'::jsonb) end
+             order by l.created_at desc), '[]'::jsonb)
     from call_leads l
     where l.deleted_at is null
       and (p_met_vrouwen or l.gender is null or l.gender <> 'female')
@@ -108,7 +126,12 @@ as $function$
                      else jsonb_build_object('id', lm.id, 'name', lm.name) end,
                   'outreach_campaign', case when oc.id is null then null
                      else jsonb_build_object('id', oc.id, 'name', oc.name, 'variant_tag', oc.variant_tag) end
-                ) as lead
+                )
+             || case when l.gekoppelde_lead_id is null then '{}'::jsonb
+                     else coalesce((select jsonb_build_object('gekoppelde_lead_naam', trim(g.first_name))
+                                      from call_leads g
+                                     where g.id = l.gekoppelde_lead_id and g.deleted_at is null), '{}'::jsonb) end
+             as lead
       from lead_section_items si
       join call_leads l on l.id = si.lead_id and l.deleted_at is null
       left join lead_magnets lm       on lm.id = l.source_lead_magnet_id

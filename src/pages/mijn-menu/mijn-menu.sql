@@ -3,7 +3,10 @@
 -- Lead magnet /mijn-menu (23 okt 2026): weekmenu op calorieën uit de
 -- dagmenu- en wisselgerechten van Kersten.
 --   - bordkolom "🧲 Mijn menu" (zelfde opzet als "🧲 Mijn split")
---   - submit_mijn_menu: lead op het bord, zelfde adres = geen tweede kaart
+--   - submit_mijn_menu: lead op het bord, zelfde adres = geen tweede kaart.
+--     Sinds 4 dec 2026 koppelt hij de rij ook aan de Instagram-lead van dezelfde
+--     man (koppel_tool_invuller, src/modules/lead-management/tool-koppeling.sql;
+--     draai dat bestand eerst, de functie moet bestaan)
 --   - get_mijn_menu_maaltijden: de gerechten met hun ingrediënten per gram,
 --     voor anoniem (ai_meals en ai_ingredients zelf zijn dicht voor anon)
 --   - Ads-scherm: /mijn-menu als pagina, leads met lead_source mijn_menu
@@ -41,6 +44,14 @@ begin
       lead_goal = coalesce(nullif(p->>'doel', ''), lead_goal),
       last_touched = now()
     where id = v_lead;
+
+    -- Nog niet aan een Instagram-lead gekoppeld? Dan nu proberen, met dit moment
+    -- als invulmoment. Een fout hier mag het invullen nooit laten mislukken.
+    begin
+      perform koppel_tool_invuller(v_lead, now());
+    exception when others then
+      null;
+    end;
     return v_lead;
   end if;
 
@@ -60,6 +71,14 @@ begin
 
   insert into lead_movements (lead_id, lead_name, from_section_id, from_section_title, to_section_id, to_section_title, coach_id, moved_at, outcome_type)
   values (v_lead, v_naam, null, 'Niet toegewezen', v_sectie, '🧲 Mijn menu', v_coach, now(), 'mijn_menu');
+
+  -- Koppelen aan de Instagram-lead van dezelfde man (tool-koppeling.sql).
+  -- Een fout hier mag het invullen nooit laten mislukken.
+  begin
+    perform koppel_tool_invuller(v_lead);
+  exception when others then
+    null;
+  end;
 
   return v_lead;
 end;
