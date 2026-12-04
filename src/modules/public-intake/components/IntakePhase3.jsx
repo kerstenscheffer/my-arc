@@ -6,8 +6,9 @@ import PracticalFlow from './phase3/PracticalFlow'
 import CardioFlow from './phase3/CardioFlow'
 import SpierFocusFlow from './phase3/SpierFocusFlow'
 import LimitationsFlow from './phase3/LimitationsFlow'
-import { Q, Hint, NextBtn, SkipBtn, TextField } from './phase1/FlowStep'
+import { Q, Hint, NextBtn, SkipBtn, TextField, OptionGrid } from './phase1/FlowStep'
 import { trainingsFrequentie } from '../trainingsFrequentie'
+import { BRON_KANAAL_OPTIES, BRON_VOLGDUUR_OPTIES } from '../bronVragen'
 
 // Secties per profiel
 // Beginner:   experience → practical → focus → cardio → limitations
@@ -19,13 +20,17 @@ export default function IntakePhase3({ data, onChange, onComplete, personalData,
   const [isBeginner, setIsBeginner] = useState(false)
   const [isExperienced, setIsExperienced] = useState(false)
 
-  // Afsluitende open vraag. Hangt aan handleComplete i.p.v. aan een sectie-
-  // index: er zijn drie manieren om hier te eindigen (beginner, ervaren, en
-  // "ik wil niet trainen"), en via deze route mist geen daarvan hem.
-  const [toonSlot, setToonSlot] = useState(false)
+  // Afsluiting in twee schermen: eerst drie korte vragen over hoe de klant
+  // bij MY ARC kwam ('bron'), dan de open slotvraag ('slot'). Hangt aan
+  // handleComplete i.p.v. aan een sectie-index: er zijn drie manieren om hier
+  // te eindigen (beginner, ervaren, en "ik wil niet trainen"), en via deze
+  // route mist geen daarvan ze. Geen van de vragen is verplicht.
+  const [slotStap, setSlotStap] = useState(null) // null | 'bron' | 'slot'
+  const toonSlot = slotStap !== null
+  const naarStap = (stap) => { setSlotStap(stap); window.scrollTo({ top: 0, behavior: 'smooth' }) }
 
   const handleComplete = () => {
-    if (!toonSlot) { setToonSlot(true); window.scrollTo({ top: 0, behavior: 'smooth' }); return }
+    if (!toonSlot) { naarStap('bron'); return }
     console.log('🏁 Phase3 handleComplete — data:', data)
     onComplete({
       ...data,
@@ -63,7 +68,40 @@ export default function IntakePhase3({ data, onChange, onComplete, personalData,
 
   return (
     <div style={{ padding: isMobile ? '1rem' : '1.25rem' }}>
-      {toonSlot && (
+      {slotStap === 'bron' && (
+        <div style={{ padding: isMobile ? '1rem' : '1.25rem' }}>
+          <div style={{ marginBottom: '1.5rem' }}>
+            <Q isMobile={isMobile}>Hoe kwam je bij MY ARC terecht?</Q>
+            <OptionGrid
+              options={BRON_KANAAL_OPTIES}
+              value={data.bron_kanaal}
+              onChange={v => onChange({ ...data, bron_kanaal: v })}
+              isMobile={isMobile}
+            />
+          </div>
+          <div style={{ marginBottom: '1.5rem' }}>
+            <Q isMobile={isMobile}>Welke video of post is je bijgebleven?</Q>
+            <Hint isMobile={isMobile}>Het onderwerp of een zin is genoeg.</Hint>
+            <TextField
+              value={data.bron_content || ''}
+              onChange={v => onChange({ ...data, bron_content: v })}
+              isMobile={isMobile}
+            />
+          </div>
+          <div style={{ marginBottom: '1rem' }}>
+            <Q isMobile={isMobile}>Hoe lang volgde je Kersten al voordat je contact opnam?</Q>
+            <OptionGrid
+              options={BRON_VOLGDUUR_OPTIES}
+              value={data.bron_volgduur}
+              onChange={v => onChange({ ...data, bron_volgduur: v })}
+              isMobile={isMobile}
+            />
+          </div>
+          <NextBtn onClick={() => naarStap('slot')} isMobile={isMobile} />
+        </div>
+      )}
+
+      {slotStap === 'slot' && (
         <div style={{ padding: isMobile ? '1rem' : '1.25rem' }}>
           <Q isMobile={isMobile}>
             Vertel alles wat je kwijt wil over jezelf, en wat je graag zou willen doen, bereiken of krijgen in de coaching.
@@ -78,7 +116,7 @@ export default function IntakePhase3({ data, onChange, onComplete, personalData,
             onChange={v => onChange({ ...data, intake_slotwoord: v })}
             isMobile={isMobile}
           />
-          <NextBtn onClick={handleComplete} label="INTAKE AFRONDEN →" isMobile={isMobile} />
+          <NextBtn onClick={handleComplete} label="INTAKE AFRONDEN →" isMobile={isMobile} onBack={() => naarStap('bron')} />
           <SkipBtn onClick={handleComplete} label="Overslaan en afronden" isMobile={isMobile} />
         </div>
       )}

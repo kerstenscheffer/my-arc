@@ -13,9 +13,11 @@
 // post in Metricool. Het label blijft fel, ook op een voorbije dag.
 //
 // Tijd erbij (4 dec 2026, tijd-agenda en agenda samengevoegd): tijd = laadTijdWeek
-// (tijdData.js). Per dag links de afspraken in de Google-kleuren (gepland), rechts
-// een strook met wat er echt gebeurde: gemeten tijd per uur, timersessies (wit
-// omlijnd) en de lopende timer (groen omlijnd).
+// (tijdData.js). Eén baan per dag, niets dubbel (Kersten 4 dec): een afspraak
+// slokt de gemeten tijd in de uren die hij raakt op (wo 12:00 'Calls 31m' +
+// 'Juliette' = één blok 'Call Juliette', met links een randje in de kleur van wat
+// er gemeten is). Timersessies (wit omlijnd) en de lopende timer (groen) idem.
+// Alleen gemeten uren zonder afspraak of timer krijgen een eigen blok.
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Bell, ChevronDown } from 'lucide-react'
@@ -27,8 +29,9 @@ import { KLEUR as TIJD_KLEUR, INKT as TIJD_INKT, LABEL as TIJD_LABEL, duurKort, 
 const G = '#ffffff'
 const DAGLETTER = ['ZO', 'MA', 'DI', 'WO', 'DO', 'VR', 'ZA']
 const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+// Call met naam: 'Call Juliette'; titels met al 'call' of 'check' erin blijven zo.
+const blokNaam = (b) => (b.soort === 'call' && !/call|check/i.test(b.titel || '') ? `Call ${b.titel}` : b.titel)
 const uur = (m) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`
-const PLAN = 68 // % van de kolom voor de afspraken; de rest is de gedaan-strook
 
 // Moment(en) → minuten binnen de dag k (NL-tijd), afgekapt op de dag.
 function binnenDag(k, start, eind) {
@@ -55,32 +58,6 @@ function banen(lijst) {
   })
   if (groep.length) sluit()
   return uit
-}
-
-function Wijzer({ deel, dag, nr, vandaag, vertraging }) {
-  const r = 17, omtrek = 2 * Math.PI * r
-  const vol = Math.min(1, deel)
-  return (
-    <svg width="46" height="46" viewBox="0 0 46 46" style={{ display: 'block', overflow: 'visible' }}>
-      {/* streepjes rond, zoals de bol */}
-      {Array.from({ length: 24 }, (_, i) => {
-        const h = (i / 24) * Math.PI * 2
-        const lang = i % 6 === 0
-        return (
-          <line key={i} x1={23 + Math.sin(h) * 21} y1={23 - Math.cos(h) * 21} x2={23 + Math.sin(h) * (lang ? 18.5 : 19.5)} y2={23 - Math.cos(h) * (lang ? 18.5 : 19.5)}
-            stroke={vandaag ? G : 'rgba(255,255,255,0.25)'} strokeWidth={lang ? 1.4 : 0.8} opacity={vandaag ? 0.8 : 1} />
-        )
-      })}
-      <circle cx="23" cy="23" r={r} fill={vandaag ? `${G}26` : 'rgba(255,255,255,0.02)'} stroke="rgba(255,255,255,0.08)" strokeWidth="2" />
-      {vol > 0 && (
-        <circle cx="23" cy="23" r={r} fill="none" stroke={G} strokeWidth="2" strokeLinecap="round" transform="rotate(-90 23 23)"
-          strokeDasharray={omtrek} style={{ '--gw-tot': omtrek * (1 - vol), strokeDashoffset: omtrek * (1 - vol), animation: `gw-ring 1s ease-out ${vertraging}ms both`, filter: `drop-shadow(0 0 3px ${G})` }} />
-      )}
-      {vandaag && <circle cx="23" cy="23" r="22.5" fill="none" stroke={`${G}77`} strokeWidth="1" strokeDasharray="2 4" style={{ transformOrigin: '23px 23px', animation: 'gw-draai 8s linear infinite' }} />}
-      <text x="23" y="20" textAnchor="middle" fill={vandaag ? G : 'rgba(255,255,255,0.7)'} fontSize="7.5" fontWeight="900" letterSpacing="1">{dag}</text>
-      <text x="23" y="31.5" textAnchor="middle" fill="#fff" fontSize="12.5" fontWeight="900" style={vandaag ? { filter: `drop-shadow(0 0 4px ${G})` } : null}>{nr}</text>
-    </svg>
-  )
 }
 
 // uitlicht: 'YYYY-MM-DD' die Gino aanwijst; die kolom gloeit, de rest dimt.
@@ -114,39 +91,47 @@ export default function GinoWeek({ dagen, items, tijd = null, onKies, hoogte = 3
     // Herinneringen zijn een moment: dunne lijn, geen blok (10 nov 2026).
     const momenten = lijst.filter(it => it.startMin != null && it.soort === 'herinnering')
     const los = lijst.filter(it => !getimed.some(g => g.id === it.id) && !momenten.some(g => g.id === it.id))
-    // Gedaan: gemeten blokken, timersessies en de lopende timer van deze dag.
-    const gemeten = (tijd?.perDag?.[k]?.blokken || []).map(bl => ({ ...bl, a: bl.van * 60, b: bl.tot * 60 }))
+    // Timersessies en de lopende timer als blok in dezelfde baan.
     const timers = (tijd?.sessies || []).map(ts => {
       const m = binnenDag(k, new Date(ts.start_at).getTime(), new Date(ts.eind_at).getTime())
-      return m && { ts, ...m }
+      return m && { id: `ts${ts.id}`, soort: 'timer', startMin: m.a, eindMin: m.b, titel: `${ts.afgevinkt ? '✓ ' : ''}${ts.taak_titel}`, sub: duurKort(ts.gewerkt_min || 0) }
     }).filter(Boolean)
-    const live = lopend ? binnenDag(k, lopend.start, lopend.nu) : null
-    return [k, { getimed, momenten, los, totaal: lijst.length, gemeten, timers, live }]
+    const lv = lopend ? binnenDag(k, lopend.start, lopend.nu) : null
+    if (lv) timers.push({ id: 'live', soort: 'live', startMin: lv.a, eindMin: Math.max(lv.b, lv.a + 15), titel: `${lopend.gepauzeerd ? '⏸ ' : '● '}${lopend.titel}`, sub: `sinds ${nlTijd(lopend.start)}` })
+    // Gemeten uren: een uur dat een afspraak/timer minstens 15 min raakt, hoort bij dat blok.
+    const urenGemeten = (tijd?.perDag?.[k]?.blokken || []).flatMap(bl => bl.rijen.map(r => ({ u: r.u, tot: r.tot, stukken: r.stukken, hoofd: r.stukken[0][0] })))
+    const bezet = [...getimed, ...timers]
+    const raak = (b, u) => Math.min(b.eindMin, u * 60 + 60) - Math.max(b.startMin, u * 60)
+    const vrij = []
+    for (const r of urenGemeten) {
+      if (bezet.some(b => raak(b, r.u) >= 15)) continue
+      const vorige = vrij[vrij.length - 1]
+      if (vorige && vorige.hoofd === r.hoofd && vorige.eindMin === r.u * 60) { vorige.eindMin += 60; vorige.minuten += r.stukken[0][1]; vorige.rijen.push(r) } else vrij.push({ id: `g${k}${r.u}`, soort: 'gemeten', hoofd: r.hoofd, startMin: r.u * 60, eindMin: r.u * 60 + 60, minuten: r.stukken[0][1], rijen: [r] })
+    }
+    vrij.forEach(v => { v.titel = `${TIJD_LABEL[v.hoofd]} ${duurKort(v.minuten)}` })
+    // Randje op een afspraak/timer: per geraakt uur de hoofdkleur van wat er gemeten is.
+    const plan = getimed.map(b => ({ ...b, rand: urenGemeten.filter(r => raak(b, r.u) >= 15) }))
+    const tijdBlokken = timers.map(b => ({ ...b, rand: urenGemeten.filter(r => raak(b, r.u) >= 15) }))
+    return [k, { getimed: [...plan, ...tijdBlokken, ...vrij], momenten, los, totaal: lijst.length }]
   })), [dagen, items, tijd, lopend])
 
   // Venster: van het eerste tot het laatste blok van de week, minstens 08–21.
   const { van, tot } = useMemo(() => {
     const alle = Object.values(perDag).flatMap(d => [...d.getimed, ...d.momenten])
-    const gedaan = Object.values(perDag).flatMap(d => [...d.gemeten, ...d.timers, ...(d.live ? [d.live] : [])])
-    const a = Math.min(8 * 60, ...alle.map(b => b.startMin), ...gedaan.map(g => g.a))
-    const b = Math.max(21 * 60, ...alle.map(b => b.eindMin), ...gedaan.map(g => g.b))
+    const a = Math.min(8 * 60, ...alle.map(b => b.startMin))
+    const b = Math.max(21 * 60, ...alle.map(b => b.eindMin))
     return { van: Math.floor(a / 60) * 60, tot: Math.min(24 * 60, Math.ceil(b / 60) * 60) }
   }, [perDag])
-  const maxDag = Math.max(4, ...Object.values(perDag).map(d => d.totaal))
-
-  const KOP = 68 // wijzer + dropdown met wat er gepland staat
+  const KOP = 40 // dag + nummer en de teller op één regel
   const ruimteH = Math.max(160, hoogte - KOP)
   // Lens: uren met korte afspraken (calls, losse blokken) krijgen de ruimte,
   // lege uren en lange blokken (een hele dag Paviljoen) worden smal.
   const schaal = useMemo(() => {
     const kort = Object.values(perDag).flatMap(d => d.getimed).filter(b => b.eindMin - b.startMin <= 180)
     const raakt = (b, h) => b.startMin < h + 60 && Math.max(b.eindMin, b.startMin + 30) > h
-    // Uren waarin iets gemeten of getimed is, krijgen ook ruimte.
-    const gedaan = Object.values(perDag).flatMap(d => [...d.gemeten, ...d.timers, ...(d.live ? [d.live] : [])])
     const gewicht = []
     for (let h = van; h < tot; h += 60) {
-      const w = kort.some(b => b.soort === 'call' && raakt(b, h)) ? 1 : kort.some(b => raakt(b, h)) ? 0.6 : 0.3
-      gewicht.push(gedaan.some(g => g.a < h + 60 && g.b > h) ? Math.max(w, 0.6) : w)
+      gewicht.push(kort.some(b => b.soort === 'call' && raakt(b, h)) ? 1 : kort.some(b => raakt(b, h)) ? 0.6 : 0.3)
     }
     // Een call-uur minstens 44 px (een call van 30 min = 22 px); past het niet, dan scrollt het.
     const som = gewicht.reduce((t, w) => t + w, 0)
@@ -231,7 +216,7 @@ export default function GinoWeek({ dagen, items, tijd = null, onKies, hoogte = 3
 
         {dagen.map((d, di) => {
           const k = iso(d)
-          const { los, momenten, totaal } = perDag[k]
+          const { los, momenten } = perDag[k]
           const getimed = lanen(perDag[k].getimed)
           const isVandaag = k === vandaag
           const verleden = k < vandaag
@@ -243,16 +228,23 @@ export default function GinoWeek({ dagen, items, tijd = null, onKies, hoogte = 3
           const rest = felLabel ? { opacity: 0.5 } : null
           return (
             <div key={k} className="gw-dag" onClick={() => onKies?.(k)} style={{
-              position: 'relative', cursor: 'pointer', padding: '0 3px', borderRadius: 12, transition: 'opacity .4s',
+              position: 'relative', cursor: 'pointer', padding: '0 4px', transition: 'opacity .4s',
+              // Lijn tussen de dagen (4 dec 2026): duidelijk waar een dag begint.
+              borderLeft: di > 0 ? '1px solid rgba(255,255,255,0.12)' : 'none',
               // Open: boven de andere kolommen en niet gedimd, anders valt de lijst eronder.
-              opacity: open || felLabel ? 1 : uitlicht ? (k === uitlicht ? 1 : 0.28) : verleden ? 0.5 : 1,
+              // Voorbije dagen niet meer gedimd: daar staat wat je deed.
+              opacity: open || felLabel ? 1 : uitlicht ? (k === uitlicht ? 1 : 0.28) : 1,
               ...(open ? { zIndex: 30 } : {}),
               ...(k === uitlicht ? { boxShadow: `0 0 0 1.5px ${G}, 0 0 28px ${G}55`, background: `${G}10`, animation: 'gw-aanwijs 1.6s ease-in-out 3' } : {}),
             }}>
-              {/* kop: wijzer + losse dingen van die dag (content, taken) */}
-              <div style={{ height: KOP, position: 'sticky', top: 0, zIndex: 5, background: '#000', margin: '0 -4px', padding: '0 4px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4, animation: `gw-in .4s ease-out ${di * 60}ms both` }}>
-                <div style={rest || undefined}>
-                  <Wijzer deel={totaal / maxDag} dag={DAGLETTER[d.getDay()]} nr={d.getDate()} vandaag={isVandaag} vertraging={200 + di * 80} />
+              {/* kop: dag + nummer en de teller op één regel, vast bovenin */}
+              <div style={{ height: KOP, position: 'sticky', top: 0, zIndex: 5, background: '#000', margin: '0 -4px', padding: '0 4px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, minWidth: 0, borderBottom: '1px solid rgba(255,255,255,0.12)' }}>
+                <div style={{ display: 'flex', alignItems: 'baseline', gap: 5, flexShrink: 0, ...(rest || {}) }}>
+                  <span style={{ fontSize: 11, fontWeight: 900, letterSpacing: '.06em', color: isVandaag ? '#fff' : 'rgba(255,255,255,0.55)' }}>{DAGLETTER[d.getDay()]}</span>
+                  <span style={{
+                    fontSize: 17, fontWeight: 900, lineHeight: '22px', fontVariantNumeric: 'tabular-nums',
+                    ...(isVandaag ? { color: '#000', background: '#fff', borderRadius: 6, padding: '0 6px' } : { color: '#fff' }),
+                  }}>{d.getDate()}</span>
                 </div>
                 {los.length > 0 && (
                   <div style={{ position: 'relative', maxWidth: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}>
@@ -304,101 +296,52 @@ export default function GinoWeek({ dagen, items, tijd = null, onKies, hoogte = 3
 
               {/* tijdlijn van de dag */}
               <div style={{ position: 'relative', height: lijnH, ...rest }}>
-                <div className="gw-kolomlijn" style={{
-                  position: 'absolute', left: '50%', top: 0, width: 1, height: '100%', opacity: isVandaag ? 1 : 0.5,
-                  background: isVandaag ? `linear-gradient(to bottom, ${G}00, ${G}55 15%, ${G}55 85%, ${G}00)` : 'rgba(255,255,255,0.06)',
-                  transformOrigin: 'top', animation: `gw-liniaal .7s ease-out ${di * 60}ms both`, transition: 'opacity .2s',
-                }} />
                 {isVandaag && (
                   <div aria-hidden style={{ position: 'absolute', inset: 0, overflow: 'hidden', pointerEvents: 'none', borderRadius: 10 }}>
                     <div style={{ height: '30%', background: `linear-gradient(to bottom, ${G}00, ${G}14, ${G}00)`, animation: 'gw-scan 4s ease-in-out infinite' }} />
                   </div>
                 )}
-                {/* Gepland: afspraken links; met een gedaan-strook ernaast smaller */}
-                {(() => {
-                  const strook = (tijd || perDag[k].live) && (k <= vandaag || perDag[k].timers.length > 0)
-                  return (
-                <div style={{ position: 'absolute', top: 0, left: 0, height: '100%', width: strook ? `${PLAN}%` : '100%' }}>
                 {getimed.map((b, bi) => {
-                  // Effen blok in de Google-kleur (afspraak, call of Gino-taak); taak zonder kleur = zacht wit.
-                  const kleur = b.kleur || 'rgba(255,255,255,0.14)'
                   const top = y(Math.max(van, b.startMin))
                   const h = Math.max(18, y(Math.min(tot, b.eindMin)) - top - 2)
                   const breed = 100 / b.banen
-                  const voorbij = isVandaag && b.echtEind <= nuMin
                   const hoog = h > 34
+                  const gemeten = b.soort === 'gemeten'
+                  const timer = b.soort === 'timer' || b.soort === 'live'
+                  // Afspraak: effen Google-kleur; timer: omlijnd; alleen gemeten: per uur de stukken.
+                  const voorbij = !timer && !gemeten && isVandaag && b.echtEind <= nuMin && !b.rand?.length
+                  const label = blokNaam(b)
                   return (
                     <div key={b.id} className="gw-cap"
                       onMouseEnter={() => setLens(b.id)} onMouseLeave={() => setLens(l => (l === b.id ? null : l))}
                       style={{
-                        position: 'absolute', top, height: h, left: `calc(${b.baan * breed}% + 1px)`, width: `calc(${breed}% - 2px)`,
-                        borderRadius: 6, overflow: 'hidden', padding: hoog ? '4px 7px' : '0 7px', display: 'flex', flexDirection: 'column',
-                        justifyContent: hoog ? 'flex-start' : 'center', gap: 1, background: kleur, border: 'none',
-                        opacity: voorbij ? 0.45 : 1,
-                        transformOrigin: 'top', animation: `gw-capsule .45s cubic-bezier(.2,.8,.2,1) ${300 + di * 60 + bi * 50}ms both`,
+                        position: 'absolute', top, height: h, left: `calc(${b.baan * breed}% + 1px)`, width: `calc(${breed}% - 2px)`, boxSizing: 'border-box',
+                        borderRadius: 6, overflow: 'hidden', padding: hoog ? `4px 6px 4px ${b.rand?.length ? 10 : 6}px` : `0 6px 0 ${b.rand?.length ? 10 : 6}px`, display: 'flex', flexDirection: 'column',
+                        justifyContent: hoog ? 'flex-start' : 'center', gap: 1,
+                        background: gemeten ? 'transparent' : timer ? (b.soort === 'live' ? 'rgba(16,185,129,0.22)' : 'rgba(255,255,255,0.08)') : (b.kleur || 'rgba(255,255,255,0.14)'),
+                        border: timer ? `1.5px solid ${b.soort === 'live' ? '#10b981' : '#fff'}` : 'none',
+                        opacity: voorbij ? 0.45 : 1, zIndex: timer ? 2 : 1,
+                        transformOrigin: 'top', animation: `gw-capsule .45s cubic-bezier(.2,.8,.2,1) ${300 + di * 60 + bi * 30}ms both`,
                       }}>
-                      <span style={{ fontSize: 11, fontWeight: 800, color: '#fff', lineHeight: 1.2, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }}>{b.titel}</span>
-                      {hoog && <span style={{ fontSize: 9.5, fontWeight: 700, color: '#fff', opacity: 0.85, fontVariantNumeric: 'tabular-nums', lineHeight: 1.2 }}>{uur(b.startMin)}</span>}
-                    </div>
-                  )
-                })}
-                </div>
-                  )
-                })()}
-                {/* Gedaan: gemeten tijd, timersessies en lopende timer in de strook rechts */}
-                {(tijd || perDag[k].live) && (k <= vandaag || perDag[k].timers.length > 0) && (
-                  <div aria-label="Gedaan" style={{ position: 'absolute', top: 0, right: 0, height: '100%', width: `calc(${100 - PLAN}% - 3px)`, pointerEvents: 'none' }}>
-                    {perDag[k].gemeten.map(bl => {
-                      const top = y(Math.max(van, bl.a)) + 1
-                      const h = Math.max(4, y(Math.min(tot, bl.b)) - top - 1)
-                      return (
-                        <div key={`g${bl.van}`} title={`${TIJD_LABEL[bl.soort]} ${duurKort(bl.minuten)}`} style={{
-                          position: 'absolute', top, height: h, left: 0, right: 0, borderRadius: 5, overflow: 'hidden', display: 'flex', flexDirection: 'column', pointerEvents: 'auto',
-                        }}>
-                          {bl.rijen.map(r => (
+                      {gemeten && (
+                        <div aria-hidden style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column' }}>
+                          {b.rijen.map(r => (
                             <div key={r.u} style={{ flex: 1, display: 'flex', minHeight: 0 }}>
                               {r.stukken.map(([c, m]) => <span key={c} style={{ width: `${(m / r.tot) * 100}%`, background: TIJD_KLEUR[c] }} />)}
                             </div>
                           ))}
-                          {h >= 16 && (
-                            <span style={{ position: 'absolute', left: 4, right: 3, top: 2, fontSize: 9.5, fontWeight: 900, lineHeight: 1.2, color: TIJD_INKT[bl.soort] || '#fff', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                              {TIJD_LABEL[bl.soort]} {duurKort(bl.minuten)}
-                            </span>
-                          )}
                         </div>
-                      )
-                    })}
-                    {perDag[k].timers.map(({ ts, a, b }) => {
-                      const top = y(Math.max(van, a)), h = Math.max(8, y(Math.min(tot, b)) - top)
-                      return (
-                        <div key={ts.id} title={`${ts.afgevinkt ? '✓ ' : ''}${ts.taak_titel} · ${duurKort(ts.gewerkt_min || 0)}`} style={{
-                          position: 'absolute', top, height: h, left: 0, right: 0, zIndex: 2, boxSizing: 'border-box', pointerEvents: 'auto',
-                          border: '1.5px solid #fff', borderRadius: 5, background: 'rgba(0,0,0,0.6)', overflow: 'hidden',
-                        }}>
-                          {h >= 14 && (
-                            <span style={{ display: 'block', padding: '1px 4px', fontSize: 9.5, fontWeight: 900, lineHeight: 1.2, color: '#fff', whiteSpace: h >= 28 ? 'normal' : 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                              {ts.afgevinkt ? '✓ ' : ''}{ts.taak_titel}
-                            </span>
-                          )}
-                        </div>
-                      )
-                    })}
-                    {perDag[k].live && (() => {
-                      const { a, b } = perDag[k].live
-                      const top = y(Math.max(van, a)), h = Math.max(14, y(Math.min(tot, b)) - top)
-                      return (
-                        <div title={`Nu bezig: ${lopend.titel} (sinds ${nlTijd(lopend.start)})`} style={{
-                          position: 'absolute', top, height: h, left: 0, right: 0, zIndex: 3, boxSizing: 'border-box', pointerEvents: 'auto',
-                          border: '1.5px solid #10b981', borderRadius: 5, background: 'rgba(16,185,129,0.22)', overflow: 'hidden',
-                        }}>
-                          <span style={{ display: 'block', padding: '1px 4px', fontSize: 9.5, fontWeight: 900, lineHeight: 1.2, color: '#fff', whiteSpace: h >= 28 ? 'normal' : 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                            {lopend.gepauzeerd ? '⏸ ' : '● '}{lopend.titel}
-                          </span>
-                        </div>
-                      )
-                    })()}
-                  </div>
-                )}
+                      )}
+                      {/* Randje links: wat er in die uren gemeten is */}
+                      {b.rand?.length > 0 && b.rand.map(r => {
+                        const a1 = y(Math.max(b.startMin, r.u * 60)) - top, b1 = y(Math.min(b.echtEind ?? b.eindMin, r.u * 60 + 60)) - top
+                        return <span key={r.u} aria-hidden style={{ position: 'absolute', left: 0, top: Math.max(0, a1), height: Math.max(3, b1 - a1), width: 4, background: TIJD_KLEUR[r.hoofd], boxShadow: '1px 0 0 rgba(0,0,0,0.5)' }} />
+                      })}
+                      <span style={{ position: 'relative', fontSize: 11, fontWeight: 800, color: gemeten ? (TIJD_INKT[b.hoofd] || '#fff') : '#fff', lineHeight: 1.2, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }}>{label}</span>
+                      {hoog && !gemeten && <span style={{ position: 'relative', fontSize: 9.5, fontWeight: 700, color: '#fff', opacity: 0.85, fontVariantNumeric: 'tabular-nums', lineHeight: 1.2 }}>{timer ? b.sub : uur(Math.round(b.startMin))}</span>}
+                    </div>
+                  )
+                })}
                 {/* Herinneringen: dunne lijn op het moment, belletje + korte tekst; dekt niets af en vangt geen klik */}
                 {momenten.map(m => (
                   <div key={m.id} aria-label={`Herinnering ${uur(m.startMin)} ${m.titel}`} style={{
@@ -420,14 +363,19 @@ export default function GinoWeek({ dagen, items, tijd = null, onKies, hoogte = 3
                       position: 'absolute', top: Math.max(0, y(Math.max(van, b.startMin)) - 6), zIndex: 12, pointerEvents: 'none',
                       width: 'max-content', minWidth: '100%', maxWidth: 260, ...rand,
                       padding: '8px 11px', borderRadius: 10, background: '#0a0a0a',
-                      border: 'none', borderLeft: `4px solid ${b.kleur || '#fff'}`,
+                      border: 'none', borderLeft: `4px solid ${b.soort === 'gemeten' ? TIJD_KLEUR[b.hoofd] : b.kleur || '#fff'}`,
                       boxShadow: '0 10px 30px rgba(0,0,0,0.7)',
                       animation: 'gw-lens .16s ease-out both',
                     }}>
                       <div style={{ fontSize: 11, fontWeight: 800, color: '#fff', opacity: 0.8, fontVariantNumeric: 'tabular-nums' }}>
-                        {uur(b.startMin)}{b.echtEind > b.startMin + 15 ? ` – ${uur(Math.min(b.echtEind, 24 * 60 - 1))}` : ''}
+                        {uur(Math.round(b.startMin))}{b.echtEind > b.startMin + 15 ? ` – ${uur(Math.round(Math.min(b.echtEind, 24 * 60 - 1)))}` : ''}
                       </div>
-                      <div style={{ fontSize: 14, fontWeight: 900, color: '#fff', lineHeight: 1.3, marginTop: 2, whiteSpace: 'normal' }}>{b.titel}</div>
+                      <div style={{ fontSize: 14, fontWeight: 900, color: '#fff', lineHeight: 1.3, marginTop: 2, whiteSpace: 'normal' }}>{blokNaam(b)}</div>
+                      {b.rand?.length > 0 && (
+                        <div style={{ fontSize: 11, fontWeight: 800, color: 'rgba(255,255,255,0.7)', marginTop: 4 }}>
+                          Gemeten: {[...new Set(b.rand.map(r => TIJD_LABEL[r.hoofd]))].join(', ')}
+                        </div>
+                      )}
                     </div>
                   )
                 })}

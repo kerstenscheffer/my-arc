@@ -15,7 +15,7 @@ import { createClient } from '@supabase/supabase-js';
 
 // Versie-marker — curl `/api/public-intake?diag=1` geeft dit terug. Zo zie je
 // meteen of een deploy de nieuwe code écht live heeft (i.p.v. gokken).
-const VERSION = 'pi-2026-10-07-ensure-client';
+const VERSION = 'pi-2026-12-04-bron';
 
 // De coach aan wie een nieuw account via de intake wordt gehangen. Eén coach
 // in dit systeem; via env te overschrijven als dat ooit verandert.
@@ -126,7 +126,9 @@ const ALLOWED_UPDATE_FIELDS = new Set([
   'quick_win_2weeks', 'motivation_verbatim', 'supplementen_nu',
   'agenda_toelichting', 'eigen_blokken', 'intake_slotwoord',
   // 10 nov 2026: toelichting bij hoge stress (7+).
-  'stress_toelichting'
+  'stress_toelichting',
+  // 4 dec 2026: hoe de klant bij MY ARC kwam (drie vragen voor het slotwoord).
+  'bron_kanaal', 'bron_content', 'bron_volgduur'
 ]);
 
 // De sportschool uit de intake omzetten naar een rij in client_gyms.

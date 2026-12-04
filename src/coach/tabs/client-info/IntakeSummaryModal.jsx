@@ -14,6 +14,7 @@ import { spierNamen } from '../../../modules/public-intake/spierFocus'
 import { useState, useEffect } from 'react'
 import { createPortal } from '../../../client/paginaPortal'
 import { BASELINE_VRAGEN } from '../../../modules/public-intake/baselineVragen'
+import { BRON_KANAAL_LABELS, BRON_VOLGDUUR_LABELS } from '../../../modules/public-intake/bronVragen'
 import { X, User, Utensils, Dumbbell, Clock, CalendarDays, ExternalLink, FileText, GripVertical, Minus, Maximize2, ChevronDown } from 'lucide-react'
 import { useModalHost } from '../../ModalHost'
 import useZwevendVenster from '../../../components/useZwevendVenster'
@@ -443,6 +444,11 @@ const PART1_SECTIONS = [
     title: 'In eigen woorden',
     fields: [
       { key: 'intake_slotwoord', label: 'Slotwoord' },
+      // Hoe de klant bij MY ARC kwam (4 dec 2026). Korte regel "Label: waarde",
+      // leeg = regel weg, ook als lege vragen aan staan.
+      { key: 'bron_kanaal', label: 'Kwam via', fmt: fmtMap(BRON_KANAAL_LABELS), alleenIngevuld: true, kort: true },
+      { key: 'bron_content', label: 'Bijgebleven', alleenIngevuld: true, kort: true },
+      { key: 'bron_volgduur', label: 'Volgde al', fmt: fmtMap(BRON_VOLGDUUR_LABELS), alleenIngevuld: true, kort: true },
       { key: 'agenda_toelichting', label: 'Toelichting op de week' },
       { key: 'eigen_blokken', label: 'Eigen vaste blokken', fmt: fmtBlokken },
       { key: 'supplementen_nu', label: 'Slikt nu' }
@@ -867,6 +873,7 @@ function renderSections(sections, data, toonLeeg = true) {
           const isLeeg = leeg || isEmpty(value)
           return {
             label: f.label,
+            kort: !!f.kort,
             vraag: VRAGEN[f.key] || f.label,
             value: isLeeg ? null : value,
             leeg: isLeeg ? waaromLeeg(f.key, data) : null,
@@ -919,7 +926,21 @@ function renderSections(sections, data, toonLeeg = true) {
         {/* Vraag boven, antwoord eronder. Stond eerder als label links en
             waarde rechts uitgelijnd; bij lange antwoorden werd dat een smalle
             koker tegen de rechterrand. Zo leest het als het gesprek dat het is. */}
-        {section.rows.map((row) => (
+        {section.rows.map((row) => row.kort ? (
+          // Korte regel: label in het groen, antwoord erachter.
+          <div
+            key={row.label}
+            style={{
+              padding: '0.6rem 0',
+              borderBottom: '1px solid rgba(255,255,255,0.05)',
+              fontSize: '0.8rem', fontWeight: 700, color: '#fff',
+              lineHeight: 1.4, letterSpacing: '-0.01em', wordBreak: 'break-word',
+            }}
+          >
+            <span style={{ color: GREEN, fontWeight: 800 }}>{row.label}: </span>
+            {row.value}
+          </div>
+        ) : (
           <div
             key={row.label}
             style={{

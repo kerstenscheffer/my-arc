@@ -564,6 +564,7 @@ export default function PublicIntakePage() {
     if (error) { console.error('❌ user_workout_preferences upsert:', error); return { ok: false, reason: 'SAVE_FAILED', error } }
 
     // Spiegel de kernvelden naar clients (fallback-bron voor de coach-modal).
+    const bronContent = String(dataArg?.bron_content || '').trim().slice(0, 500)
     try {
       await updateClient(client.id, {
         training_experience: prefs.default_experience_level,
@@ -575,6 +576,12 @@ export default function PublicIntakePage() {
         // Afsluitende open vraag. Alleen schrijven als er iets staat, anders
         // wist een tussentijdse autosave wat de klant net had getypt.
         ...(dataArg?.intake_slotwoord ? { intake_slotwoord: dataArg.intake_slotwoord } : {}),
+        // Hoe de klant bij MY ARC kwam (drie vragen vlak voor het slotwoord,
+        // keuzes in bronVragen.js). Zelfde regel: alleen meesturen als er een
+        // waarde is. Staan ook in ALLOWED_UPDATE_FIELDS van api/public-intake.js.
+        ...(dataArg?.bron_kanaal ? { bron_kanaal: dataArg.bron_kanaal } : {}),
+        ...(bronContent ? { bron_content: bronContent } : {}),
+        ...(dataArg?.bron_volgduur ? { bron_volgduur: dataArg.bron_volgduur } : {}),
       })
     } catch (e) { console.warn('clients spiegel-write mislukt (niet-blokkerend):', e?.message) }
 
