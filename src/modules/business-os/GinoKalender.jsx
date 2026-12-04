@@ -34,12 +34,14 @@ import { botsingenPerDag, BOTS_KLEUR } from './contentBotsing'
 import GinoOmzet from './GinoOmzet'
 import GinoKeten from './GinoKeten'
 import GinoProjecten from './GinoProjecten'
-import GinoTijd from './GinoTijd'
+import GinoTijd, { TijdLegenda } from './GinoTijd'
+import { laadTijdWeek } from './tijdData'
 import CheckinRonde from './CheckinRonde'
 import GinoDoorstap from './GinoDoorstap'
 import GinoVerlengen from './GinoVerlengen'
 import LeadManagementService from '../lead-management/LeadManagementService'
 import { colors } from '../../ui/tokens'
+import { googleKleur, GOOGLE_KLEUREN } from './googleKleur'
 
 const G = colors.success
 const MAANDEN = ['januari', 'februari', 'maart', 'april', 'mei', 'juni', 'juli', 'augustus', 'september', 'oktober', 'november', 'december']
@@ -64,21 +66,8 @@ const VOLGORDE = ['call', 'agenda', 'content', 'concept', 'taak', 'herinnering']
 
 const leeg = () => ({ data: null })
 
-// Kleuren van Kerstens Google Agenda (10 nov 2026): afspraken als effen blokken, tekst wit.
-const GOOGLE = { oranje: '#f4511e', lavendel: '#7986cb', donkergroen: '#0b8043', blauw: '#039be5', lichtgroen: '#33b679', grafiet: '#616161' }
-// Persoonlijke blokken zonder contact (Gym, eten, Vrij, Slaap en zo).
-const PERSOONLIJK = /^(gym|eten|vrij|slaap|hardlopen|sport|sporten|training|ontbijt|lunch|diner|avondeten|rust|wandelen|kapper)\b/i
 // 'dw' / 'deep work' staat alleen in Google zodat er niets in geboekt wordt; Gino plant daar zelf blokken in.
 const isDeepWork = (t) => /^(dw|deep ?work)$/i.test(String(t || '').trim())
-function agendaKleur(e) {
-  const t = String(e.titel || '')
-  if (e.soort === 'klantcall' || e.soort === 'opstartcall') return GOOGLE.oranje
-  if (e.soort === 'salescall') return GOOGLE.lavendel
-  if (e.soort === 'paviljoen' || /paviljoen/i.test(t)) return GOOGLE.donkergroen
-  if (/yorui|youri|meeting/i.test(t)) return GOOGLE.lichtgroen
-  if (PERSOONLIJK.test(t.trim())) return GOOGLE.blauw
-  return GOOGLE.grafiet
-}
 // Calls: alleen de voornaam ('G.' of 'DJ' alleen is te weinig, dan de hele naam).
 const voornaam = (naam) => {
   const n = String(naam || '').trim().replace(/\s+/g, ' ')
@@ -95,7 +84,7 @@ async function laadPeriode(van, tot, beperkt = false) {
   const team = beperkt ? await supabase.rpc('team_coach_ids', { p_coach_id: user.id }).then(r => r, leeg) : null
   const coachIds = beperkt ? (Array.isArray(team.data) && team.data.length ? team.data : [user.id]) : [user.id]
   const [ag, ca, co, ta, he] = await Promise.all([
-    beperkt ? leeg() : supabase.from('agenda_events').select('id, titel, start_at, end_at, hele_dag, soort, contact_naam')
+    beperkt ? leeg() : supabase.from('agenda_events').select('id, titel, start_at, end_at, hele_dag, soort, contact_naam, kleur')
       .gte('start_at', van.toISOString()).lt('start_at', tot.toISOString()).order('start_at').limit(500).then(r => r, leeg),
     beperkt ? leeg() : supabase.from('client_calls').select('id, scheduled_date, call_title, clients!inner(first_name, coach_id)')
       .eq('clients.coach_id', user.id).in('status', ['scheduled', 'completed']).is('canceled_at', null)
@@ -117,13 +106,13 @@ async function laadPeriode(van, tot, beperkt = false) {
     startMin: e.hele_dag ? null : nlMin(e.start_at),
     eindMin: e.hele_dag ? null : (e.end_at && nlDag(e.end_at) === nlDag(e.start_at) ? nlMin(e.end_at) : (e.end_at ? 24 * 60 : nlMin(e.start_at) + 30)),
     titel: e.contact_naam ? voornaam(e.contact_naam) : (zonderKersten(e.titel) || 'Afspraak'),
-    kleur: agendaKleur(e),
+    kleur: googleKleur(e),
   }))
   ;(ca.data || []).forEach(c => items.push({
     id: `c${c.id}`, soort: 'call', dag: nlDag(c.scheduled_date), tijd: nlTijd(c.scheduled_date),
     startMin: nlMin(c.scheduled_date), eindMin: nlMin(c.scheduled_date) + 30,
     titel: c.clients?.first_name ? voornaam(c.clients.first_name) : (c.call_title || 'Call'),
-    kleur: GOOGLE.oranje,
+    kleur: GOOGLE_KLEUREN[6],
   }))
   // Stand (draft/ingepland/gepost/mislukt) uit content_items_status; niet_gepost
   // (metricool_stand 'melding' en het moment is voorbij) komt uit metStand.
@@ -272,6 +261,8 @@ export default function GinoKalender({ verzoek, onSluit, onVraag, isMobile = fal
   const [maand, setMaand] = useState(() => maandVan(verzoek?.maand) || maandVan(verzoek?.dag) || new Date(new Date().getFullYear(), new Date().getMonth(), 1))
   const [gekozen, setGekozen] = useState(verzoek?.dag || null)
   const [items, setItems] = useState(null)
+  // Gemeten tijd + timersessies in de week (4 dec 2026: tijd-agenda en agenda samen).
+  const [tijd, setTijd] = useState(null)
   const [concept, setConcept] = useState(() => (Array.isArray(verzoek?.concept) ? verzoek.concept : []))
   const [bezig, setBezig] = useState(null)
   // Week (agenda, standaard), content (contentkalender) of omzet.
@@ -368,7 +359,15 @@ export default function GinoKalender({ verzoek, onSluit, onVraag, isMobile = fal
       setItems([])
       return
     }
-    if (weergave === 'week') setItems(await laadPeriode(anker, plusDagen(anker, 7), beperkt))
+    if (weergave === 'week') {
+      const keys = Array.from({ length: 7 }, (_, i) => iso(plusDagen(anker, i)))
+      const [lijst, t] = await Promise.all([
+        laadPeriode(anker, plusDagen(anker, 7), beperkt),
+        beperkt ? null : laadTijdWeek(keys).then(r => r, () => null),
+      ])
+      setTijd(t)
+      setItems(lijst)
+    }
     else {
       const eind = new Date(maand.getFullYear(), maand.getMonth() + 1, 0)
       const [lijst, st, perStand] = await Promise.all([
@@ -622,7 +621,7 @@ export default function GinoKalender({ verzoek, onSluit, onVraag, isMobile = fal
       {/* Week: de agenda als HUD */}
       {weergave === 'week' && (
         <div ref={weekVak} style={{ position: 'relative', flex: 1, minHeight: 0, padding: '14px 14px 10px' }}>
-          <GinoWeek isMobile={isMobile} dagen={weekDagen} items={Object.values(perDag).flat()} onKies={setGekozen} uitlicht={focus ? [...focus].find(f => /^\d{4}-\d{2}-\d{2}$/.test(f)) || null : null} hoogte={Math.max(220, weekH - 24)} />
+          <GinoWeek isMobile={isMobile} dagen={weekDagen} items={Object.values(perDag).flat()} tijd={tijd} onKies={setGekozen} uitlicht={focus ? [...focus].find(f => /^\d{4}-\d{2}-\d{2}$/.test(f)) || null : null} hoogte={Math.max(220, weekH - 24)} />
           {items === null && (
             <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', pointerEvents: 'none' }}>
               <span style={{ width: 28, height: 28, borderRadius: '50%', border: `1.5px dashed ${A}`, animation: 'gk-draai 1.2s linear infinite' }} />
@@ -693,6 +692,7 @@ export default function GinoKalender({ verzoek, onSluit, onVraag, isMobile = fal
       <div style={{ display: isMobile && weergave !== 'content' ? 'none' : 'flex', alignItems: 'center', gap: inspring ? 12 : 16, paddingTop: 10, paddingLeft: inspring, paddingBottom: inspring ? 6 : 18, flexShrink: 0, minHeight: 26, boxSizing: 'content-box',
         // Naast de bol: altijd één regel; past het niet, dan schuift hij zijwaarts.
         ...(inspring ? { flexWrap: 'nowrap', overflowX: 'auto', overflowY: 'hidden', scrollbarWidth: 'none' } : { flexWrap: 'wrap' }) }}>
+        {weergave === 'week' && <TijdLegenda tijd={tijd} />}
         {weergave === 'tijd' ? (
           <button type="button" className="gk-link" style={{ ...link, color: A, opacity: 1 }}
             onClick={() => onVraag?.(`Kijk naar mijn tijd van de week van ${weekTitel}: waar valt winst te halen?`)}>

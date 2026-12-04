@@ -11,15 +11,32 @@
 // Content met stand niet_gepost (26 nov 2026: goedgekeurd in Metricool, niet live
 // gegaan) krijgt een rood label in de dagkop en in de lijst; een klik opent de
 // post in Metricool. Het label blijft fel, ook op een voorbije dag.
+//
+// Tijd erbij (4 dec 2026, tijd-agenda en agenda samengevoegd): tijd = laadTijdWeek
+// (tijdData.js). Per dag links de afspraken in de Google-kleuren (gepland), rechts
+// een strook met wat er echt gebeurde: gemeten tijd per uur, timersessies (wit
+// omlijnd) en de lopende timer (groen omlijnd).
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Bell, ChevronDown } from 'lucide-react'
 import { NIET_GEPOST, NIET_GEPOST_LABEL, NIET_GEPOST_KLEUR, openItem } from './contentStatusData'
+// Met extensie: ginoTimer.js en GinoTimer.jsx botsen anders op macOS.
+import { useLopendeTimer } from './ginoTimer.js'
+import { KLEUR as TIJD_KLEUR, INKT as TIJD_INKT, LABEL as TIJD_LABEL, duurKort, nlMiddernacht, volgendeDag, nlTijd } from './tijdData'
 // Dik wit, geen groen als accent (10 nov 2026); kleur zit alleen nog in de blokken (Google-tinten).
 const G = '#ffffff'
 const DAGLETTER = ['ZO', 'MA', 'DI', 'WO', 'DO', 'VR', 'ZA']
 const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 const uur = (m) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`
+const PLAN = 68 // % van de kolom voor de afspraken; de rest is de gedaan-strook
+
+// Moment(en) → minuten binnen de dag k (NL-tijd), afgekapt op de dag.
+function binnenDag(k, start, eind) {
+  const d0 = nlMiddernacht(k).getTime(), d1 = nlMiddernacht(volgendeDag(k)).getTime()
+  if (eind <= d0 || start >= d1) return null
+  const a = (Math.max(start, d0) - d0) / 60000, b = (Math.min(eind, d1) - d0) / 60000
+  return b > a ? { a, b } : null
+}
 
 // Overlappende afspraken naast elkaar: per blok een baan en het aantal banen.
 function banen(lijst) {
@@ -67,7 +84,8 @@ function Wijzer({ deel, dag, nr, vandaag, vertraging }) {
 }
 
 // uitlicht: 'YYYY-MM-DD' die Gino aanwijst; die kolom gloeit, de rest dimt.
-export default function GinoWeek({ dagen, items, onKies, hoogte = 380, nu: nuProp = null, uitlicht = null, isMobile = false }) {
+export default function GinoWeek({ dagen, items, tijd = null, onKies, hoogte = 380, nu: nuProp = null, uitlicht = null, isMobile = false }) {
+  const lopend = useLopendeTimer()
   const [nu, setNu] = useState(() => nuProp || new Date())
   useEffect(() => {
     if (nuProp) return
@@ -96,14 +114,22 @@ export default function GinoWeek({ dagen, items, onKies, hoogte = 380, nu: nuPro
     // Herinneringen zijn een moment: dunne lijn, geen blok (10 nov 2026).
     const momenten = lijst.filter(it => it.startMin != null && it.soort === 'herinnering')
     const los = lijst.filter(it => !getimed.some(g => g.id === it.id) && !momenten.some(g => g.id === it.id))
-    return [k, { getimed, momenten, los, totaal: lijst.length }]
-  })), [dagen, items])
+    // Gedaan: gemeten blokken, timersessies en de lopende timer van deze dag.
+    const gemeten = (tijd?.perDag?.[k]?.blokken || []).map(bl => ({ ...bl, a: bl.van * 60, b: bl.tot * 60 }))
+    const timers = (tijd?.sessies || []).map(ts => {
+      const m = binnenDag(k, new Date(ts.start_at).getTime(), new Date(ts.eind_at).getTime())
+      return m && { ts, ...m }
+    }).filter(Boolean)
+    const live = lopend ? binnenDag(k, lopend.start, lopend.nu) : null
+    return [k, { getimed, momenten, los, totaal: lijst.length, gemeten, timers, live }]
+  })), [dagen, items, tijd, lopend])
 
   // Venster: van het eerste tot het laatste blok van de week, minstens 08–21.
   const { van, tot } = useMemo(() => {
     const alle = Object.values(perDag).flatMap(d => [...d.getimed, ...d.momenten])
-    const a = Math.min(8 * 60, ...alle.map(b => b.startMin))
-    const b = Math.max(21 * 60, ...alle.map(b => b.eindMin))
+    const gedaan = Object.values(perDag).flatMap(d => [...d.gemeten, ...d.timers, ...(d.live ? [d.live] : [])])
+    const a = Math.min(8 * 60, ...alle.map(b => b.startMin), ...gedaan.map(g => g.a))
+    const b = Math.max(21 * 60, ...alle.map(b => b.eindMin), ...gedaan.map(g => g.b))
     return { van: Math.floor(a / 60) * 60, tot: Math.min(24 * 60, Math.ceil(b / 60) * 60) }
   }, [perDag])
   const maxDag = Math.max(4, ...Object.values(perDag).map(d => d.totaal))
@@ -115,9 +141,12 @@ export default function GinoWeek({ dagen, items, onKies, hoogte = 380, nu: nuPro
   const schaal = useMemo(() => {
     const kort = Object.values(perDag).flatMap(d => d.getimed).filter(b => b.eindMin - b.startMin <= 180)
     const raakt = (b, h) => b.startMin < h + 60 && Math.max(b.eindMin, b.startMin + 30) > h
+    // Uren waarin iets gemeten of getimed is, krijgen ook ruimte.
+    const gedaan = Object.values(perDag).flatMap(d => [...d.gemeten, ...d.timers, ...(d.live ? [d.live] : [])])
     const gewicht = []
     for (let h = van; h < tot; h += 60) {
-      gewicht.push(kort.some(b => b.soort === 'call' && raakt(b, h)) ? 1 : kort.some(b => raakt(b, h)) ? 0.6 : 0.3)
+      const w = kort.some(b => b.soort === 'call' && raakt(b, h)) ? 1 : kort.some(b => raakt(b, h)) ? 0.6 : 0.3
+      gewicht.push(gedaan.some(g => g.a < h + 60 && g.b > h) ? Math.max(w, 0.6) : w)
     }
     // Een call-uur minstens 44 px (een call van 30 min = 22 px); past het niet, dan scrollt het.
     const som = gewicht.reduce((t, w) => t + w, 0)
@@ -285,6 +314,11 @@ export default function GinoWeek({ dagen, items, onKies, hoogte = 380, nu: nuPro
                     <div style={{ height: '30%', background: `linear-gradient(to bottom, ${G}00, ${G}14, ${G}00)`, animation: 'gw-scan 4s ease-in-out infinite' }} />
                   </div>
                 )}
+                {/* Gepland: afspraken links; met een gedaan-strook ernaast smaller */}
+                {(() => {
+                  const strook = (tijd || perDag[k].live) && (k <= vandaag || perDag[k].timers.length > 0)
+                  return (
+                <div style={{ position: 'absolute', top: 0, left: 0, height: '100%', width: strook ? `${PLAN}%` : '100%' }}>
                 {getimed.map((b, bi) => {
                   // Effen blok in de Google-kleur (afspraak, call of Gino-taak); taak zonder kleur = zacht wit.
                   const kleur = b.kleur || 'rgba(255,255,255,0.14)'
@@ -308,6 +342,63 @@ export default function GinoWeek({ dagen, items, onKies, hoogte = 380, nu: nuPro
                     </div>
                   )
                 })}
+                </div>
+                  )
+                })()}
+                {/* Gedaan: gemeten tijd, timersessies en lopende timer in de strook rechts */}
+                {(tijd || perDag[k].live) && (k <= vandaag || perDag[k].timers.length > 0) && (
+                  <div aria-label="Gedaan" style={{ position: 'absolute', top: 0, right: 0, height: '100%', width: `calc(${100 - PLAN}% - 3px)`, pointerEvents: 'none' }}>
+                    {perDag[k].gemeten.map(bl => {
+                      const top = y(Math.max(van, bl.a)) + 1
+                      const h = Math.max(4, y(Math.min(tot, bl.b)) - top - 1)
+                      return (
+                        <div key={`g${bl.van}`} title={`${TIJD_LABEL[bl.soort]} ${duurKort(bl.minuten)}`} style={{
+                          position: 'absolute', top, height: h, left: 0, right: 0, borderRadius: 5, overflow: 'hidden', display: 'flex', flexDirection: 'column', pointerEvents: 'auto',
+                        }}>
+                          {bl.rijen.map(r => (
+                            <div key={r.u} style={{ flex: 1, display: 'flex', minHeight: 0 }}>
+                              {r.stukken.map(([c, m]) => <span key={c} style={{ width: `${(m / r.tot) * 100}%`, background: TIJD_KLEUR[c] }} />)}
+                            </div>
+                          ))}
+                          {h >= 16 && (
+                            <span style={{ position: 'absolute', left: 4, right: 3, top: 2, fontSize: 9.5, fontWeight: 900, lineHeight: 1.2, color: TIJD_INKT[bl.soort] || '#fff', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                              {TIJD_LABEL[bl.soort]} {duurKort(bl.minuten)}
+                            </span>
+                          )}
+                        </div>
+                      )
+                    })}
+                    {perDag[k].timers.map(({ ts, a, b }) => {
+                      const top = y(Math.max(van, a)), h = Math.max(8, y(Math.min(tot, b)) - top)
+                      return (
+                        <div key={ts.id} title={`${ts.afgevinkt ? '✓ ' : ''}${ts.taak_titel} · ${duurKort(ts.gewerkt_min || 0)}`} style={{
+                          position: 'absolute', top, height: h, left: 0, right: 0, zIndex: 2, boxSizing: 'border-box', pointerEvents: 'auto',
+                          border: '1.5px solid #fff', borderRadius: 5, background: 'rgba(0,0,0,0.6)', overflow: 'hidden',
+                        }}>
+                          {h >= 14 && (
+                            <span style={{ display: 'block', padding: '1px 4px', fontSize: 9.5, fontWeight: 900, lineHeight: 1.2, color: '#fff', whiteSpace: h >= 28 ? 'normal' : 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                              {ts.afgevinkt ? '✓ ' : ''}{ts.taak_titel}
+                            </span>
+                          )}
+                        </div>
+                      )
+                    })}
+                    {perDag[k].live && (() => {
+                      const { a, b } = perDag[k].live
+                      const top = y(Math.max(van, a)), h = Math.max(14, y(Math.min(tot, b)) - top)
+                      return (
+                        <div title={`Nu bezig: ${lopend.titel} (sinds ${nlTijd(lopend.start)})`} style={{
+                          position: 'absolute', top, height: h, left: 0, right: 0, zIndex: 3, boxSizing: 'border-box', pointerEvents: 'auto',
+                          border: '1.5px solid #10b981', borderRadius: 5, background: 'rgba(16,185,129,0.22)', overflow: 'hidden',
+                        }}>
+                          <span style={{ display: 'block', padding: '1px 4px', fontSize: 9.5, fontWeight: 900, lineHeight: 1.2, color: '#fff', whiteSpace: h >= 28 ? 'normal' : 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                            {lopend.gepauzeerd ? '⏸ ' : '● '}{lopend.titel}
+                          </span>
+                        </div>
+                      )
+                    })()}
+                  </div>
+                )}
                 {/* Herinneringen: dunne lijn op het moment, belletje + korte tekst; dekt niets af en vangt geen klik */}
                 {momenten.map(m => (
                   <div key={m.id} aria-label={`Herinnering ${uur(m.startMin)} ${m.titel}`} style={{

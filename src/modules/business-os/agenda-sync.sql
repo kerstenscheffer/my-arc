@@ -168,3 +168,9 @@ end $$;
 
 revoke all on function public.get_business_os(date, date) from public, anon;
 grant execute on function public.get_business_os(date, date) to authenticated;
+
+-- 4 dec 2026: echte Google-kleur per afspraak (colorId 1-11, null = agendastandaard).
+-- Zit niet in de iCal-feed; eenmalig gevuld via de Google Calendar-koppeling
+-- (nov 2026 t/m 4 jan 2027). agenda-sync upsert laat de kolom staan. Zonder kleur
+-- valt de app terug op Kerstens vaste kleurgewoontes (googleKleur.js).
+alter table public.agenda_events add column if not exists kleur text;
