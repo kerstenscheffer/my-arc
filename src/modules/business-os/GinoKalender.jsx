@@ -84,7 +84,7 @@ async function laadPeriode(van, tot, beperkt = false) {
   const team = beperkt ? await supabase.rpc('team_coach_ids', { p_coach_id: user.id }).then(r => r, leeg) : null
   const coachIds = beperkt ? (Array.isArray(team.data) && team.data.length ? team.data : [user.id]) : [user.id]
   const [ag, ca, co, ta, he] = await Promise.all([
-    beperkt ? leeg() : supabase.from('agenda_events').select('id, titel, start_at, end_at, hele_dag, soort, contact_naam, kleur')
+    beperkt ? leeg() : supabase.from('agenda_events').select('id, titel, start_at, end_at, hele_dag, soort, contact_naam, kleur, notitie, verborgen')
       .gte('start_at', van.toISOString()).lt('start_at', tot.toISOString()).order('start_at').limit(500).then(r => r, leeg),
     beperkt ? leeg() : supabase.from('client_calls').select('id, scheduled_date, call_title, clients!inner(first_name, coach_id)')
       .eq('clients.coach_id', user.id).in('status', ['scheduled', 'completed']).is('canceled_at', null)
@@ -92,7 +92,7 @@ async function laadPeriode(van, tot, beperkt = false) {
     supabase.from('content_items').select('id, title, hook, type, status, planned_date, planned_time, posted_at, ig_media_id, autopilot_status, autopilot_fout, autopilot_woord, metricool_link, metricool_stand')
       .in('coach_id', coachIds).gte('planned_date', a).lt('planned_date', b)
       .or('is_template.is.null,is_template.eq.false').limit(300).then(r => r, leeg),
-    beperkt ? leeg() : supabase.from('productivity_tasks').select('id, title, scheduled_date, deadline, scheduled_start_time, scheduled_end_time, estimated_minutes, color')
+    beperkt ? leeg() : supabase.from('productivity_tasks').select('id, title, description, scheduled_date, deadline, scheduled_start_time, scheduled_end_time, estimated_minutes, color')
       .eq('coach_id', user.id).eq('status', 'active')
       .or(`and(scheduled_date.gte.${a},scheduled_date.lt.${b}),and(deadline.gte.${a},deadline.lt.${b})`)
       .limit(300).then(r => r, leeg),
@@ -100,8 +100,8 @@ async function laadPeriode(van, tot, beperkt = false) {
       .gte('moment', van.toISOString()).lt('moment', tot.toISOString()).limit(200).then(r => r, leeg),
   ])
   const items = []
-  ;(ag.data || []).filter(e => !isDeepWork(e.titel)).forEach(e => items.push({
-    id: `a${e.id}`, soort: ['salescall', 'opstartcall', 'klantcall'].includes(e.soort) ? 'call' : 'agenda',
+  ;(ag.data || []).filter(e => !isDeepWork(e.titel) && !e.verborgen).forEach(e => items.push({
+    id: `a${e.id}`, agendaId: e.id, beschrijving: e.notitie || null, soort: ['salescall', 'opstartcall', 'klantcall'].includes(e.soort) ? 'call' : 'agenda',
     dag: nlDag(e.start_at), tijd: e.hele_dag ? null : nlTijd(e.start_at),
     startMin: e.hele_dag ? null : nlMin(e.start_at),
     eindMin: e.hele_dag ? null : (e.end_at && nlDag(e.end_at) === nlDag(e.start_at) ? nlMin(e.end_at) : (e.end_at ? 24 * 60 : nlMin(e.start_at) + 30)),
@@ -133,7 +133,7 @@ async function laadPeriode(van, tot, beperkt = false) {
     const eind = tijdMin(t.scheduled_end_time)
     const getimed = start != null && !!t.scheduled_date
     items.push({
-      id: `t${t.id}`, taakId: t.id, soort: 'taak', dag: t.scheduled_date || t.deadline,
+      id: `t${t.id}`, taakId: t.id, beschrijving: t.description || null, soort: 'taak', dag: t.scheduled_date || t.deadline,
       tijd: getimed ? String(t.scheduled_start_time).slice(0, 5) : null,
       startMin: getimed ? start : null,
       eindMin: getimed ? (eind != null && eind > start ? eind : Math.min(24 * 60, start + (Number(t.estimated_minutes) > 0 ? Number(t.estimated_minutes) : 30))) : null,

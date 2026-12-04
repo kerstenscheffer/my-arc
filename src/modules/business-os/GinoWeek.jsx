@@ -20,12 +20,14 @@
 // Alleen gemeten uren zonder afspraak of timer krijgen een eigen blok.
 
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Bell, ChevronDown, Plus } from 'lucide-react'
+import { Bell, ChevronDown, ChevronRight, Plus, Play, Trash2, EyeOff } from 'lucide-react'
 import { supabase } from '../../lib/supabase'
 import { GOOGLE_KLEUREN } from './googleKleur'
 import { NIET_GEPOST, NIET_GEPOST_LABEL, NIET_GEPOST_KLEUR, openItem } from './contentStatusData'
 // Met extensie: ginoTimer.js en GinoTimer.jsx botsen anders op macOS.
-import { useLopendeTimer } from './ginoTimer.js'
+import { useLopendeTimer, startTimerBuiten, leesTimerStand } from './ginoTimer.js'
+import { rondAf } from './timerActies.js'
+import { TAAK_SLEEP_EVENT, TAKEN_GEWIJZIGD } from './takenEvents'
 import { KLEUR as TIJD_KLEUR, INKT as TIJD_INKT, LABEL as TIJD_LABEL, duurKort, nlMiddernacht, volgendeDag, nlTijd } from './tijdData'
 // Dik wit, geen groen als accent (10 nov 2026); kleur zit alleen nog in de blokken (Google-tinten).
 const G = '#ffffff'
@@ -38,10 +40,17 @@ const blokNaam = (b) => (b.soort === 'call' && !/call|check/i.test(b.titel || ''
 const VUL_DUUR = [30, 60, 90, 120, 180]
 const VUL_KLEUREN = [3, 6, 9, 7, 10, 2, 11, 8]
 const hhmm = (m) => `${String(Math.floor(m / 60) % 24).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`
-async function vulPlek({ k, start, duur, titel, kleur, voorbij }) {
+async function vulPlek({ k, start, duur, titel, kleur, voorbij, taak }) {
   const { data } = await supabase.auth.getUser().then(r => r, () => ({ data: null }))
   if (!data?.user?.id) return { error: 'Niet ingelogd' }
   const eind = Math.min(24 * 60, start + duur)
+  // Taak uit Prioriteiten hierheen gesleept: die taak krijgt dag, tijd en kleur.
+  if (taak) {
+    return supabase.from('productivity_tasks').update({
+      title: titel, scheduled_date: k, scheduled_start_time: hhmm(start), scheduled_end_time: eind >= 24 * 60 ? '23:59' : hhmm(eind),
+      estimated_minutes: eind - start, color: GOOGLE_KLEUREN[kleur] || null, kwadrant: 'plannen', updated_at: new Date().toISOString(),
+    }).eq('id', taak.id).then(r => r, e => ({ error: e }))
+  }
   if (voorbij) {
     const d0 = nlMiddernacht(k).getTime()
     return supabase.from('business_os_timer_sessies').insert({
@@ -66,22 +75,29 @@ function binnenDag(k, start, eind) {
   return b > a ? { a, b } : null
 }
 
-// Overlappende afspraken naast elkaar: per blok een baan en het aantal banen.
+// Overlap zoals Google Agenda (4 dec 2026): afspraken die binnen 30 min van
+// elkaar beginnen staan naast elkaar; een afspraak die later begint terwijl een
+// andere nog loopt, schuift een stukje in en ligt er bovenop, tot de rechterrand.
+// Per blok: left en breedte in %, laag = z-volgorde.
+const INSPRING = 14
 function banen(lijst) {
   const uit = lijst.map(b => ({ ...b }))
   uit.sort((a, b) => a.startMin - b.startMin || b.eindMin - a.eindMin)
-  let groep = [], eind = -1
-  const sluit = () => { const n = Math.max(...groep.map(g => g.baan)) + 1; groep.forEach(g => { g.banen = n }); groep = [] }
-  uit.forEach(b => {
-    if (groep.length && b.startMin >= eind) { sluit(); eind = -1 }
-    const bezet = groep.filter(g => g.eindMin > b.startMin).map(g => g.baan)
-    let baan = 0
-    while (bezet.includes(baan)) baan++
-    b.baan = baan
-    groep.push(b)
-    eind = Math.max(eind, b.eindMin)
-  })
-  if (groep.length) sluit()
+  const geplaatst = []
+  let i = 0
+  while (i < uit.length) {
+    const s0 = uit[i].startMin
+    const groep = [uit[i]]
+    let eind = uit[i].eindMin
+    let j = i + 1
+    while (j < uit.length && uit[j].startMin - s0 < 30 && uit[j].startMin < eind) { groep.push(uit[j]); eind = Math.max(eind, uit[j].eindMin); j++ }
+    const loopt = geplaatst.filter(a => a.eindMin > s0)
+    const inspring = loopt.length ? Math.min(70, Math.max(...loopt.map(a => a.left)) + INSPRING) : 0
+    const w = (100 - inspring) / groep.length
+    groep.forEach((g, n) => { g.left = inspring + n * w; g.breedte = w; g.laag = loopt.length + n + 1 })
+    geplaatst.push(...groep)
+    i = j
+  }
   return uit
 }
 
@@ -98,10 +114,54 @@ export default function GinoWeek({ dagen, items, tijd = null, onKies, onGewijzig
   const scrollRef = useRef(null)
   // Muis op een afspraak: vergrote kaart met de volledige titel.
   const [lens, setLens] = useState(null)
+  // Lens pas na even stilhouden (4 dec 2026): anders ligt hij meteen over het
+  // blok en kun je niet slepen of op ▶ klikken.
+  const lensTimer = useRef(null)
+  const lensAan = (id) => { clearTimeout(lensTimer.current); lensTimer.current = setTimeout(() => setLens(id), 650) }
+  const lensUit = (id) => { clearTimeout(lensTimer.current); setLens(l => (l === id ? null : l)) }
+  useEffect(() => () => clearTimeout(lensTimer.current), [])
+  // Net een blok versleept: de klik die erop volgt opent de dag niet.
+  const sleepteNet = useRef(false)
   // Welke dag zijn lijst open heeft. Klik ergens anders sluit hem.
   const [openDag, setOpenDag] = useState(null)
   // Lege plek die je aan het vullen bent: { k, start, voorbij }.
   const [vul, setVul] = useState(null)
+  // Blok bewerken (4 dec 2026): klik op een afspraak of taak = titel/beschrijving
+  // aanpassen, verwijderen (taak) of verbergen (Google-afspraak), timer starten.
+  const [bewerk, setBewerk] = useState(null) // { b, k, titel, tekst, bezig }
+  // Kaarten waarvan de beschrijving uitgeklapt is.
+  const [uitgeklapt, setUitgeklapt] = useState(() => new Set())
+  const klap = (id) => setUitgeklapt(o => { const n = new Set(o); if (n.has(id)) n.delete(id); else n.add(id); return n })
+  const bewerkId = bewerk?.b?.id || null
+  useEffect(() => {
+    if (!bewerkId) return undefined
+    const dicht = () => setBewerk(null)
+    const esc = (e) => { if (e.key === 'Escape') setBewerk(null) }
+    document.addEventListener('click', dicht)
+    window.addEventListener('keydown', esc)
+    return () => { document.removeEventListener('click', dicht); window.removeEventListener('keydown', esc) }
+  }, [bewerkId])
+  const openBewerk = (b, k) => {
+    if (!b.taakId && !b.agendaId) return
+    clearTimeout(lensTimer.current); setLens(null)
+    setBewerk({ b, k, titel: b.titel || '', tekst: b.beschrijving || '' })
+  }
+  const naWijziging = () => { onGewijzigd?.(); try { window.dispatchEvent(new Event(TAKEN_GEWIJZIGD)) } catch { /* geen window */ } }
+  const bewaarBewerk = async (weg = false) => {
+    if (!bewerk || bewerk.bezig) return
+    const { b, titel, tekst } = bewerk
+    setBewerk(o => ({ ...o, bezig: true }))
+    const r = b.taakId
+      ? await supabase.from('productivity_tasks').update(weg
+        // Weg = archiveren (nooit echt verwijderen); staat 7 dagen in Prioriteiten → Weg.
+        ? { status: 'archived', kwadrant: 'weg', updated_at: new Date().toISOString() }
+        : { title: titel.trim() || b.titel, description: tekst.trim() || null, updated_at: new Date().toISOString() })
+        .eq('id', b.taakId).then(x => x, e => ({ error: e }))
+      : await supabase.rpc('agenda_event_bewerk_v1', { p_id: b.agendaId, p_notitie: tekst, p_verborgen: weg }).then(x => x, e => ({ error: e }))
+    if (r.error) { console.error('Blok bewerken mislukt:', r.error); setBewerk(o => (o ? { ...o, bezig: false, fout: true } : o)); return }
+    setBewerk(null)
+    naWijziging()
+  }
   const [vulTitel, setVulTitel] = useState('')
   const [vulDuur, setVulDuur] = useState(60)
   const [vulKleur, setVulKleur] = useState(3)
@@ -114,7 +174,86 @@ export default function GinoWeek({ dagen, items, tijd = null, onKies, onGewijzig
     window.addEventListener('keydown', esc)
     return () => { document.removeEventListener('click', dicht); window.removeEventListener('keydown', esc) }
   }, [vul])
-  const openVul = (k, start, voorbij) => { setVul({ k, start, voorbij }); setVulTitel(''); setVulDuur(60) }
+  const openVul = (k, start, voorbij, taak = null) => {
+    setVul({ k, start, voorbij: taak ? false : voorbij, taak })
+    setVulTitel(taak?.title || '')
+    setVulDuur(taak && VUL_DUUR.includes(Number(taak.estimated_minutes)) ? Number(taak.estimated_minutes) : 60)
+  }
+  // Taak uit Prioriteiten slepen (4 dec 2026): de kolom onder de muis licht op het
+  // halve uur op; loslaten opent het venster met 'hoe lang?'.
+  const [sleepDoel, setSleepDoel] = useState(null)
+  const doelOnder = useRef(null)
+  doelOnder.current = (x, y0) => {
+    const el = document.elementFromPoint(x, y0)?.closest?.('[data-week-dag]')
+    if (!el) return null
+    const r = el.getBoundingClientRect()
+    const m = Math.floor(minuutBij(y0 - r.top) / 30) * 30
+    return { k: el.getAttribute('data-week-dag'), start: Math.max(van, Math.min(tot - 30, m)) }
+  }
+  useEffect(() => {
+    const op = (e) => {
+      const { fase, x, y: py, taak } = e.detail || {}
+      if (fase === 'beweeg') { setSleepDoel(doelOnder.current(x, py)); return }
+      const doel = fase === 'los' ? doelOnder.current(x, py) : null
+      setSleepDoel(null)
+      if (doel && taak) setTimeout(() => openVul(doel.k, doel.start, false, taak), 0)
+    }
+    window.addEventListener(TAAK_SLEEP_EVENT, op)
+    return () => window.removeEventListener(TAAK_SLEEP_EVENT, op)
+  }, [])
+  // Taakblok in de week verslepen naar een andere tijd of dag (duur blijft gelijk).
+  const [blokSleep, setBlokSleep] = useState(null)
+  const startBlokSleep = (e, b) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return
+    if (e.target.closest('button')) return
+    // Geen tekst selecteren tijdens het slepen.
+    e.preventDefault()
+    window.getSelection?.()?.removeAllRanges?.()
+    const sx = e.clientX, sy = e.clientY
+    const duur = Math.max(15, Math.round((b.echtEind ?? b.eindMin) - b.startMin))
+    // Waar je het blok vastpakt, blijft onder de muis.
+    const greep = Math.max(0, minuutBij(y(b.startMin) + (sy - e.currentTarget.getBoundingClientRect().top)) - b.startMin)
+    let actief = false
+    let doel = null
+    const beweeg = (ev) => {
+      if (!actief && Math.hypot(ev.clientX - sx, ev.clientY - sy) < 6) return
+      ev.preventDefault()
+      actief = true
+      clearTimeout(lensTimer.current); setLens(null)
+      setBlokSleep(b.id)
+      const d = doelOnder.current(ev.clientX, ev.clientY)
+      doel = d ? { ...d, start: Math.max(van, Math.min(tot - 15, Math.round((d.start + 15 - greep) / 15) * 15)), duur } : null
+      setSleepDoel(doel)
+    }
+    const klaar = async (ev) => {
+      window.removeEventListener('pointermove', beweeg)
+      window.removeEventListener('pointerup', klaar)
+      window.removeEventListener('pointercancel', klaar)
+      if (!actief) return
+      sleepteNet.current = true
+      setTimeout(() => { sleepteNet.current = false }, 0)
+      setBlokSleep(null)
+      setSleepDoel(null)
+      if (ev.type !== 'pointerup' || !doel || (doel.k === b.dag && doel.start === b.startMin)) return
+      const eind = Math.min(24 * 60, doel.start + duur)
+      const { error } = await supabase.from('productivity_tasks').update({
+        scheduled_date: doel.k, scheduled_start_time: hhmm(doel.start), scheduled_end_time: eind >= 24 * 60 ? '23:59' : hhmm(eind),
+        updated_at: new Date().toISOString(),
+      }).eq('id', b.taakId).then(r => r, er => ({ error: er }))
+      if (error) { console.error('Taak verplaatsen mislukt:', error); return }
+      onGewijzigd?.()
+      try { window.dispatchEvent(new Event(TAKEN_GEWIJZIGD)) } catch { /* geen window */ }
+    }
+    window.addEventListener('pointermove', beweeg, { passive: false })
+    window.addEventListener('pointerup', klaar)
+    window.addEventListener('pointercancel', klaar)
+  }
+  // ▶ op een taakblok: timer voor die taak, zo lang als het blok.
+  const startTaakTimer = (b) => {
+    const oud = leesTimerStand()
+    if (oud) rondAf(oud)
+    startTimerBuiten({ soort: 'taak', id: b.taakId, titel: b.titel, scheduled_date: b.dag }, Math.max(5, Math.round((b.echtEind ?? b.eindMin) - b.startMin)))
+  }
   const bewaarVul = async () => {
     if (!vul || !vulTitel.trim() || vulBezig) return
     setVulBezig(true)
@@ -123,6 +262,7 @@ export default function GinoWeek({ dagen, items, tijd = null, onKies, onGewijzig
     if (error) { console.error('Plek vullen mislukt:', error); return }
     setVul(null)
     onGewijzigd?.()
+    try { window.dispatchEvent(new Event(TAKEN_GEWIJZIGD)) } catch { /* geen window */ }
   }
   useEffect(() => {
     if (!openDag) return undefined
@@ -218,7 +358,7 @@ export default function GinoWeek({ dagen, items, tijd = null, onKies, onGewijzig
   for (let m = van; m <= tot; m += 30) uren.push(m)
 
   return (
-    <div ref={scrollRef} className="gw-scroll" style={{ position: 'relative', width: '100%', height: '100%', overflowY: 'auto', overflowX: 'hidden' }}>
+    <div ref={scrollRef} className="gw-scroll" style={{ userSelect: 'none', WebkitUserSelect: 'none', position: 'relative', width: '100%', height: '100%', overflowY: 'auto', overflowX: 'hidden' }}>
     <div style={{ position: 'relative', display: 'flex', width: '100%', height: KOP + lijnH }}>
       <style>{`
         @keyframes gw-ring { from { stroke-dashoffset: 107 } to { stroke-dashoffset: var(--gw-tot) } }
@@ -280,8 +420,8 @@ export default function GinoWeek({ dagen, items, tijd = null, onKies, onGewijzig
           const felLabel = nietGepost.length > 0 && verleden && !open && !uitlicht
           const rest = felLabel ? { opacity: 0.5 } : null
           return (
-            <div key={k} className="gw-dag" onClick={() => onKies?.(k)} style={{
-              position: 'relative', cursor: 'pointer', padding: '0 4px', transition: 'opacity .4s',
+            <div key={k} className="gw-dag" style={{
+              position: 'relative', cursor: 'default', padding: '0 4px', transition: 'opacity .4s',
               // Lijn tussen de dagen (4 dec 2026): duidelijk waar een dag begint.
               borderLeft: di > 0 ? '1px solid rgba(255,255,255,0.12)' : 'none',
               // Open: boven de andere kolommen en niet gedimd, anders valt de lijst eronder.
@@ -292,7 +432,8 @@ export default function GinoWeek({ dagen, items, tijd = null, onKies, onGewijzig
             }}>
               {/* kop: dag + nummer en de teller op één regel, vast bovenin */}
               <div style={{ height: KOP, position: 'sticky', top: 0, zIndex: 5, background: '#000', margin: '0 -4px', padding: '0 4px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, minWidth: 0, borderBottom: '1px solid rgba(255,255,255,0.12)' }}>
-                <div style={{ display: 'flex', alignItems: 'baseline', gap: 5, flexShrink: 0, ...(rest || {}) }}>
+                <div role="button" tabIndex={0} title="Dagplanning openen" onClick={() => onKies?.(k)} onKeyDown={(e) => { if (e.key === 'Enter') onKies?.(k) }}
+                  style={{ display: 'flex', alignItems: 'baseline', gap: 5, flexShrink: 0, cursor: 'pointer', ...(rest || {}) }}>
                   <span style={{ fontSize: 11, fontWeight: 900, letterSpacing: '.06em', color: isVandaag ? '#fff' : 'rgba(255,255,255,0.55)' }}>{DAGLETTER[d.getDay()]}</span>
                   <span style={{
                     fontSize: 17, fontWeight: 900, lineHeight: '22px', fontVariantNumeric: 'tabular-nums',
@@ -348,7 +489,7 @@ export default function GinoWeek({ dagen, items, tijd = null, onKies, onGewijzig
               </div>
 
               {/* tijdlijn van de dag */}
-              <div style={{ position: 'relative', height: lijnH, ...rest }}>
+              <div data-week-dag={k} style={{ position: 'relative', height: lijnH, ...rest }}>
                 {/* Geweest: gearceerd tot nu; te gaan: zwart */}
                 {(verleden || (isVandaag && nuMin > van)) && (
                   <div aria-hidden style={{
@@ -392,7 +533,6 @@ export default function GinoWeek({ dagen, items, tijd = null, onKies, onGewijzig
                 {getimed.map((b, bi) => {
                   const top = y(Math.max(van, b.startMin))
                   const h = Math.max(18, y(Math.min(tot, b.eindMin)) - top - 2)
-                  const breed = 100 / b.banen
                   const hoog = h > 34
                   const gemeten = b.soort === 'gemeten'
                   const timer = b.soort === 'timer' || b.soort === 'live'
@@ -402,14 +542,20 @@ export default function GinoWeek({ dagen, items, tijd = null, onKies, onGewijzig
                   const label = blokNaam(b)
                   return (
                     <div key={b.id} className="gw-cap"
-                      onMouseEnter={() => setLens(b.id)} onMouseLeave={() => setLens(l => (l === b.id ? null : l))}
+                      onMouseEnter={() => lensAan(b.id)} onMouseLeave={() => lensUit(b.id)}
+                      onPointerDown={b.soort === 'taak' && b.taakId ? (e) => startBlokSleep(e, b) : undefined}
+                      onClickCapture={(e) => { if (sleepteNet.current) { e.stopPropagation(); e.preventDefault() } }}
+                      onClick={(e) => { e.stopPropagation(); openBewerk(b, k) }}
                       style={{
-                        position: 'absolute', top, height: h, left: `calc(${b.baan * breed}% + 1px)`, width: `calc(${breed}% - 2px)`, boxSizing: 'border-box',
-                        borderRadius: 6, overflow: 'hidden', padding: hoog ? `4px 6px 4px ${b.rand?.length ? 10 : 6}px` : `0 6px 0 ${b.rand?.length ? 10 : 6}px`, display: 'flex', flexDirection: 'column',
+                        position: 'absolute', top, ...(uitgeklapt.has(b.id) ? { minHeight: h, height: 'auto' } : { height: h }), left: `calc(${b.left}% + 1px)`, width: `calc(${b.breedte}% - 2px)`, boxSizing: 'border-box',
+                        borderRadius: 6, overflow: 'hidden', padding: hoog ? `4px ${b.taakId ? 24 : 6}px 4px ${b.rand?.length ? 10 : 6}px` : `0 ${b.taakId ? 24 : 6}px 0 ${b.rand?.length ? 10 : 6}px`, display: 'flex', flexDirection: 'column',
                         justifyContent: hoog ? 'flex-start' : 'center', gap: 1,
                         background: gemeten ? 'transparent' : timer ? (b.soort === 'live' ? 'rgba(16,185,129,0.22)' : 'rgba(255,255,255,0.08)') : (b.kleur || 'rgba(255,255,255,0.14)'),
                         border: timer ? `1.5px solid ${b.soort === 'live' ? '#10b981' : '#fff'}` : 'none',
-                        opacity: voorbij ? 0.6 : 1, filter: voorbij ? 'saturate(.55)' : 'none', zIndex: timer ? 2 : 1,
+                        opacity: blokSleep === b.id ? 0.35 : voorbij ? 0.6 : 1, filter: voorbij ? 'saturate(.55)' : 'none', zIndex: uitgeklapt.has(b.id) ? 16 : b.laag,
+                        // Bovenop een ander blok: dunne zwarte rand, zodat je ziet waar het ene ophoudt.
+                        boxShadow: b.left > 0 ? '0 0 0 1px #000' : 'none',
+                        cursor: b.soort === 'taak' && b.taakId ? 'grab' : 'pointer', touchAction: b.soort === 'taak' && b.taakId ? 'none' : 'auto',
                         transformOrigin: 'top', animation: `gw-capsule .45s cubic-bezier(.2,.8,.2,1) ${300 + di * 60 + bi * 30}ms both`,
                       }}>
                       {gemeten && (
@@ -427,24 +573,99 @@ export default function GinoWeek({ dagen, items, tijd = null, onKies, onGewijzig
                         return <span key={r.u} aria-hidden style={{ position: 'absolute', left: 0, top: Math.max(0, a1), height: Math.max(3, b1 - a1), width: 4, background: TIJD_KLEUR[r.hoofd], boxShadow: '1px 0 0 rgba(0,0,0,0.5)' }} />
                       })}
                       <span style={{ position: 'relative', fontSize: 11, fontWeight: 800, color: gemeten ? (TIJD_INKT[b.hoofd] || '#fff') : '#fff', lineHeight: 1.2, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }}>{label}</span>
-                      {hoog && !gemeten && <span style={{ position: 'relative', fontSize: 9.5, fontWeight: 700, color: '#fff', opacity: 0.85, fontVariantNumeric: 'tabular-nums', lineHeight: 1.2 }}>{timer ? b.sub : uur(Math.round(b.startMin))}</span>}
+                      {b.soort === 'taak' && b.taakId && (
+                        <button type="button" title="Timer starten" aria-label={`Timer starten: ${b.titel}`}
+                          onClick={(e) => { e.stopPropagation(); startTaakTimer(b) }} style={{
+                            position: 'absolute', right: 3, top: hoog ? 3 : '50%', transform: hoog ? 'none' : 'translateY(-50%)', zIndex: 2,
+                            width: 18, height: 18, borderRadius: '50%', border: 'none', padding: 0, cursor: 'pointer',
+                            background: '#fff', color: '#000', display: 'flex', alignItems: 'center', justifyContent: 'center',
+                          }}><Play size={10} strokeWidth={3} fill="#000" style={{ marginLeft: 1 }} /></button>
+                      )}
+                      {hoog && !gemeten && <span style={{ position: 'relative', fontSize: 9.5, fontWeight: 700, color: '#fff', opacity: 0.85, fontVariantNumeric: 'tabular-nums', lineHeight: 1.2 }}>{timer ? b.sub : `${uur(Math.round(b.startMin))} – ${uur(Math.round(Math.min(b.echtEind ?? b.eindMin, 24 * 60 - 1)))}`}</span>}
+                      {/* Beschrijving: dicht = één regel (als er plek is), open = alles */}
+                      {b.beschrijving && (() => {
+                        const openB = uitgeklapt.has(b.id)
+                        if (!openB && h < 50) return (
+                          <button type="button" title="Beschrijving tonen" onClick={(e) => { e.stopPropagation(); klap(b.id) }} style={{
+                            position: 'absolute', right: b.taakId ? 23 : 3, bottom: 3, width: 16, height: 16, padding: 0, border: 'none', borderRadius: 4,
+                            background: 'rgba(0,0,0,0.35)', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer',
+                          }}><ChevronDown size={11} strokeWidth={3} /></button>
+                        )
+                        return (
+                          <button type="button" onClick={(e) => { e.stopPropagation(); klap(b.id) }} style={{
+                            position: 'relative', display: 'flex', alignItems: 'flex-start', gap: 3, marginTop: 3, padding: 0, border: 'none', background: 'none',
+                            color: '#fff', fontFamily: 'inherit', fontSize: 10.5, fontWeight: 700, lineHeight: 1.35, textAlign: 'left', cursor: 'pointer', minWidth: 0,
+                          }}>
+                            {openB ? <ChevronDown size={11} strokeWidth={3} style={{ flexShrink: 0, marginTop: 1 }} /> : <ChevronRight size={11} strokeWidth={3} style={{ flexShrink: 0, marginTop: 1 }} />}
+                            <span style={{ minWidth: 0, opacity: 0.92, whiteSpace: openB ? 'pre-wrap' : 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', overflowWrap: 'anywhere' }}>{b.beschrijving}</span>
+                          </button>
+                        )
+                      })()}
                     </div>
                   )
                 })}
+                {/* Bewerken: titel (taak), beschrijving, verwijderen/verbergen, timer */}
+                {bewerk?.k === k && (() => {
+                  const b = getimed.find(x => x.id === bewerk.b.id) || bewerk.b
+                  const onder = y(Math.min(tot, b.eindMin)) + 4
+                  const plek = onder + 240 > lijnH ? { top: Math.max(0, y(Math.max(van, b.startMin)) - 244) } : { top: onder }
+                  const isTaak = !!b.taakId
+                  const veld = {
+                    width: '100%', boxSizing: 'border-box', padding: '7px 9px', borderRadius: 8, background: 'rgba(255,255,255,0.06)',
+                    border: '1px solid rgba(255,255,255,0.18)', color: '#fff', fontFamily: 'inherit', fontSize: 13, fontWeight: 700, outline: 'none',
+                    userSelect: 'text', WebkitUserSelect: 'text',
+                  }
+                  const knop = { height: 32, padding: '0 10px', borderRadius: 8, border: 'none', cursor: 'pointer', fontFamily: 'inherit', fontSize: 12.5, fontWeight: 900, display: 'inline-flex', alignItems: 'center', gap: 5 }
+                  return (
+                    <div onClick={(e) => e.stopPropagation()} onPointerDown={(e) => e.stopPropagation()} style={{
+                      position: 'absolute', ...plek, zIndex: 40, width: 260, padding: 10, boxSizing: 'border-box', cursor: 'default',
+                      ...(di >= dagen.length - 2 ? { right: 0 } : { left: 0 }),
+                      background: '#0a0a0a', border: '1px solid rgba(255,255,255,0.25)', borderLeft: `4px solid ${b.kleur || '#fff'}`, borderRadius: 12, boxShadow: '0 14px 40px rgba(0,0,0,0.75)',
+                    }}>
+                      <div style={{ fontSize: 11, fontWeight: 800, color: 'rgba(255,255,255,0.6)', marginBottom: 6, fontVariantNumeric: 'tabular-nums' }}>
+                        {uur(Math.round(b.startMin))} – {uur(Math.round(Math.min(b.echtEind ?? b.eindMin, 24 * 60 - 1)))}{isTaak ? '' : ' · Google Agenda'}
+                      </div>
+                      {isTaak
+                        ? <input autoFocus value={bewerk.titel} onChange={(e) => setBewerk(o => ({ ...o, titel: e.target.value }))} onKeyDown={(e) => { if (e.key === 'Enter') bewaarBewerk() }} style={{ ...veld, fontSize: 14, fontWeight: 900 }} />
+                        : <div style={{ fontSize: 14, fontWeight: 900, color: '#fff', lineHeight: 1.3 }}>{blokNaam(b)}</div>}
+                      <textarea autoFocus={!isTaak} value={bewerk.tekst} onChange={(e) => setBewerk(o => ({ ...o, tekst: e.target.value }))}
+                        placeholder="Beschrijving (zie je op de kaart)" rows={4} style={{ ...veld, marginTop: 8, resize: 'vertical', lineHeight: 1.4 }} />
+                      {bewerk.fout && <div style={{ fontSize: 12, fontWeight: 800, color: '#ef4444', marginTop: 6 }}>Opslaan mislukt</div>}
+                      <div style={{ display: 'flex', gap: 6, marginTop: 8, flexWrap: 'wrap' }}>
+                        <button type="button" disabled={bewerk.bezig} onClick={() => bewaarBewerk()} style={{ ...knop, background: '#fff', color: '#000', flex: 1, justifyContent: 'center' }}>{bewerk.bezig ? 'Bezig…' : 'Opslaan'}</button>
+                        {isTaak && (
+                          <button type="button" title="Timer starten" onClick={() => { startTaakTimer(b); setBewerk(null) }} style={{ ...knop, background: 'rgba(255,255,255,0.1)', color: '#fff' }}><Play size={12} strokeWidth={3} fill="#fff" /> Timer</button>
+                        )}
+                        <button type="button" disabled={bewerk.bezig} onClick={() => bewaarBewerk(true)} title={isTaak ? 'Taak weghalen (7 dagen terug te halen in Prioriteiten → Weg)' : 'Alleen in de app verbergen; in Google blijft hij staan'}
+                          style={{ ...knop, background: 'rgba(239,68,68,0.15)', color: '#ef4444' }}>
+                          {isTaak ? <><Trash2 size={13} strokeWidth={2.6} /> Weg</> : <><EyeOff size={13} strokeWidth={2.6} /> Verbergen</>}
+                        </button>
+                      </div>
+                    </div>
+                  )
+                })()}
+                {/* Sleepdoel: hier komt de taak als je loslaat */}
+                {sleepDoel?.k === k && (
+                  <div aria-hidden style={{
+                    position: 'absolute', left: 0, right: 0, top: y(sleepDoel.start), height: Math.max(18, y(Math.min(tot, sleepDoel.start + (sleepDoel.duur || 60))) - y(sleepDoel.start)), zIndex: 25, pointerEvents: 'none',
+                    border: '2px solid #fff', borderRadius: 6, background: 'rgba(255,255,255,0.12)', boxSizing: 'border-box',
+                    display: 'flex', alignItems: 'flex-start', padding: '3px 6px', fontSize: 11, fontWeight: 900, color: '#fff',
+                  }}>{uur(sleepDoel.start)}</div>
+                )}
                 {/* Venster om een lege plek te vullen */}
                 {vul?.k === k && (
                   <div onClick={(e) => e.stopPropagation()} style={{
-                    position: 'absolute', top: Math.max(0, Math.min(lijnH - 200, y(vul.start))), zIndex: 20, width: 230, padding: 10, boxSizing: 'border-box', cursor: 'default',
+                    position: 'absolute', top: Math.max(0, Math.min(lijnH - 200, y(vul.start))), zIndex: 40, width: 230, padding: 10, boxSizing: 'border-box', cursor: 'default',
                     ...(di >= dagen.length - 2 ? { right: 0 } : { left: 0 }),
                     background: '#0a0a0a', border: '1px solid rgba(255,255,255,0.25)', borderRadius: 12, boxShadow: '0 14px 40px rgba(0,0,0,0.75)',
                   }}>
                     <div style={{ fontSize: 12, fontWeight: 900, color: '#fff', marginBottom: 6 }}>
-                      {uur(vul.start)} · {vul.voorbij ? 'Wat deed je?' : 'Plannen'}
+                      {uur(vul.start)} · {vul.taak ? 'Hoe lang?' : vul.voorbij ? 'Wat deed je?' : 'Plannen'}
                     </div>
                     <input autoFocus value={vulTitel} onChange={(e) => setVulTitel(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') bewaarVul() }}
                       placeholder={vul.voorbij ? 'Bijv. Calls, sporten, admin' : 'Bijv. Content filmen'} style={{
                         width: '100%', boxSizing: 'border-box', height: 34, padding: '0 9px', borderRadius: 8, background: 'rgba(255,255,255,0.06)',
-                        border: '1px solid rgba(255,255,255,0.18)', color: '#fff', fontFamily: 'inherit', fontSize: 13, fontWeight: 800, outline: 'none',
+                        border: '1px solid rgba(255,255,255,0.18)', color: '#fff', fontFamily: 'inherit', fontSize: 13, fontWeight: 800, outline: 'none', userSelect: 'text', WebkitUserSelect: 'text',
                       }} />
                     <div style={{ display: 'flex', gap: 4, marginTop: 8, flexWrap: 'wrap' }}>
                       {VUL_DUUR.map(m => (
@@ -473,7 +694,7 @@ export default function GinoWeek({ dagen, items, tijd = null, onKies, onGewijzig
                 {/* Herinneringen: dunne lijn op het moment, belletje + korte tekst; dekt niets af en vangt geen klik */}
                 {momenten.map(m => (
                   <div key={m.id} aria-label={`Herinnering ${uur(m.startMin)} ${m.titel}`} style={{
-                    position: 'absolute', left: 0, right: 0, top: y(Math.max(van, m.startMin)), height: 0, zIndex: 3, pointerEvents: 'none',
+                    position: 'absolute', left: 0, right: 0, top: y(Math.max(van, m.startMin)), height: 0, zIndex: 18, pointerEvents: 'none',
                     opacity: isVandaag && m.startMin <= nuMin ? 0.45 : verleden ? 0.6 : 1,
                   }}>
                     <div style={{ height: 1, background: 'rgba(255,255,255,0.6)' }} />
@@ -485,10 +706,14 @@ export default function GinoWeek({ dagen, items, tijd = null, onKies, onGewijzig
                 ))}
                 {/* Lens: de afspraak waar je muis op staat, groot en volledig */}
                 {getimed.filter(b => b.id === lens).map(b => {
+                  if (blokSleep || sleepDoel || bewerk) return null
                   const rand = di === 0 ? { left: 0 } : di === dagen.length - 1 ? { right: 0 } : { left: '50%', transform: 'translateX(-50%)' }
+                  // Onder het blok (of erboven als er onderin geen plek is), nooit eroverheen.
+                  const onder = y(Math.min(tot, b.eindMin)) + 4
+                  const plek = onder + 90 > lijnH ? { bottom: lijnH - y(Math.max(van, b.startMin)) + 4 } : { top: onder }
                   return (
                     <div key={`lens-${b.id}`} style={{
-                      position: 'absolute', top: Math.max(0, y(Math.max(van, b.startMin)) - 6), zIndex: 12, pointerEvents: 'none',
+                      position: 'absolute', ...plek, zIndex: 30, pointerEvents: 'none',
                       width: 'max-content', minWidth: '100%', maxWidth: 260, ...rand,
                       padding: '8px 11px', borderRadius: 10, background: '#0a0a0a',
                       border: 'none', borderLeft: `4px solid ${b.soort === 'gemeten' ? TIJD_KLEUR[b.hoofd] : b.kleur || '#fff'}`,
@@ -509,7 +734,7 @@ export default function GinoWeek({ dagen, items, tijd = null, onKies, onGewijzig
                 })}
                 {/* nu-lijn */}
                 {isVandaag && nuMin >= van && nuMin <= tot && (
-                  <div style={{ position: 'absolute', left: -3, right: -3, top: y(nuMin), height: 0, zIndex: 4, pointerEvents: 'none', animation: 'gw-nu 2s ease-in-out infinite' }}>
+                  <div style={{ position: 'absolute', left: -3, right: -3, top: y(nuMin), height: 0, zIndex: 20, pointerEvents: 'none', animation: 'gw-nu 2s ease-in-out infinite' }}>
                     <div style={{ height: 1.5, background: G, boxShadow: `0 0 8px ${G}, 0 0 16px ${G}` }} />
                     <div style={{ position: 'absolute', left: -3, top: -4, width: 8, height: 8, borderRadius: '50%', background: G, animation: 'gw-stip 1.6s ease-in-out infinite' }} />
                   </div>

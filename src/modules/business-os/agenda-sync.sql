@@ -174,3 +174,19 @@ grant execute on function public.get_business_os(date, date) to authenticated;
 -- (nov 2026 t/m 4 jan 2027). agenda-sync upsert laat de kolom staan. Zonder kleur
 -- valt de app terug op Kerstens vaste kleurgewoontes (googleKleur.js).
 alter table public.agenda_events add column if not exists kleur text;
+
+-- 4 dec 2026: eigen beschrijving + verbergen vanuit de week in Business OS.
+-- Google blijft ongemoeid (alleen lezen); agenda-sync laat deze kolommen staan.
+alter table public.agenda_events add column if not exists notitie text;
+alter table public.agenda_events add column if not exists verborgen boolean not null default false;
+create or replace function public.agenda_event_bewerk_v1(p_id uuid, p_notitie text, p_verborgen boolean)
+returns boolean language sql security definer set search_path to 'public' as $$
+  with u as (
+    update agenda_events set notitie = nullif(left(trim(coalesce(p_notitie, '')), 4000), ''), verborgen = coalesce(p_verborgen, false)
+    where id = p_id and coach_id = auth.uid()
+    returning 1
+  )
+  select exists (select 1 from u)
+$$;
+revoke all on function public.agenda_event_bewerk_v1(uuid, text, boolean) from public, anon;
+grant execute on function public.agenda_event_bewerk_v1(uuid, text, boolean) to authenticated;
