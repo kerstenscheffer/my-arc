@@ -1195,6 +1195,7 @@ export default function BusinessOS({ isMobile, beperkt = false, zwevend = false 
   const a = useMemo(() => {
     if (!data?.nu) return null
     const n = data.nu, v = data.voor
+    const igStil = data.ig_sync_stil_sinds ?? null
     // Tempo deze maand vs. gemiddelde maand van de 3 ervoor, per dag.
     const perDagNu = (x) => (Number(n[x]) || 0) / dagenVoorbij
     const perDagVoor = (x) => (Number(v[x]) || 0) / (dagenInMaand * 3)
@@ -1207,7 +1208,7 @@ export default function BusinessOS({ isMobile, beperkt = false, zwevend = false 
       { key: 'sale', label: 'Sale', nu: ratio(n, 'sales', 'calls'), voor: ratio(v, 'sales', 'calls'), toon: getal(n.sales), pct: true },
       { key: 'prijs', label: '€ / sale', nu: ratio(n, 'omzet', 'sales'), voor: ratio(v, 'omzet', 'sales'), toon: euro(ratio(n, 'omzet', 'sales')) },
     ].map(s => ({ ...s, verschil: s.voor > 0 ? s.nu / s.voor - 1 : 0 }))
-    const zwakste = [...schakels].sort((x, y) => x.verschil - y.verschil)
+    const zwakste = [...schakels].filter(s => !igStil || s.key !== 'views').sort((x, y) => x.verschil - y.verschil)
     // Omzet = binnen t/m vandaag (get_payment_schedule), overal hetzelfde getal als bovenaan
     // het scherm en in het omzetscherm (24 nov 2026). n.omzet (orderwaarde) alleen nog voor € / sale.
     const omzet = Number(n.binnen ?? n.omzet) || 0
@@ -1218,7 +1219,7 @@ export default function BusinessOS({ isMobile, beperkt = false, zwevend = false 
     const calls = Math.ceil(sales / (ratio(v, 'sales', 'calls') || 0.3))
     const reacties = Math.ceil(calls / (ratio(v, 'calls', 'reacties') || 0.06))
     const leads = Math.ceil(reacties / (ratio(v, 'reacties', 'leads') || 0.13))
-    return { schakels, zwakste, omzet, prognose, p, som: { sales, calls, reacties, leads } }
+    return { schakels, zwakste, omzet, prognose, p, som: { sales, calls, reacties, leads }, igStil }
   }, [data, doel, prijs, dagenVoorbij, dagenInMaand])
 
   if (zwevend && isMobile) return null
@@ -1251,13 +1252,13 @@ export default function BusinessOS({ isMobile, beperkt = false, zwevend = false 
         </div>
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 }}>
           {[
-            ['VIEWS', getal(data.nu.views)],
+            ['VIEWS', getal(data.nu.views), !!data.ig_sync_stil_sinds],
             ['LEADS', getal(data.nu.leads)],
             ['CALLS', getal(data.nu.calls)],
             ['KLANTEN', `${data.klanten?.actief ?? 0}`],
-          ].map(([l, w]) => (
+          ].map(([l, w, staal]) => (
             <Paneel key={l}>
-              <div style={{ ...LABEL, color: C.zacht }}>{l}</div>
+              <div style={{ ...LABEL, color: staal ? C.oranje : C.zacht }}>{l}</div>
               <div style={{ ...NUM, fontSize: '1.6rem', fontWeight: 900, marginTop: 4 }}>{w}</div>
             </Paneel>
           ))}
@@ -1269,12 +1270,13 @@ export default function BusinessOS({ isMobile, beperkt = false, zwevend = false 
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8 }}>
           {a.schakels.map(s => {
             const kleur = s.verschil <= -0.25 ? C.rood : s.verschil < -0.05 ? C.oranje : C.groen
+            const viewsStaal = s.key === 'views' && a.igStil
             return (
               <div key={s.key} style={{ borderBottom: `2px solid ${s.key === zw.key ? C.rood : 'transparent'}`, padding: '8px 0', textAlign: 'center' }}>
-                <div style={{ fontSize: '0.75rem', fontWeight: 700, color: C.zacht }}>{s.label}</div>
+                <div style={{ fontSize: '0.75rem', fontWeight: 700, color: viewsStaal ? C.oranje : C.zacht }}>{s.label}</div>
                 <div style={{ ...NUM, fontSize: '1.1rem', fontWeight: 900, margin: '4px 0' }}>{s.toon}</div>
-                <div style={{ ...NUM, fontSize: '0.75rem', fontWeight: 800, color: kleur }}>
-                  {s.verschil >= 0 ? '+' : ''}{Math.round(s.verschil * 100)}%
+                <div style={{ ...NUM, fontSize: '0.75rem', fontWeight: 800, color: viewsStaal ? C.oranje : kleur }}>
+                  {viewsStaal ? 'sync gestopt' : `${s.verschil >= 0 ? '+' : ''}${Math.round(s.verschil * 100)}%`}
                 </div>
               </div>
             )
