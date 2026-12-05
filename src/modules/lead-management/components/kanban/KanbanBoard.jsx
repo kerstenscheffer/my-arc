@@ -508,6 +508,9 @@ export default function KanbanBoard({
   const sluitLabel = useCallback(() => setLabelOpen(null), [])   // { id, anker } van het Gino-bericht dat onder zijn knop openstaat
   const MAX_VISIBLE_LEADS = isMobile ? 5 : Math.max(5, Math.floor((schermHoogte - 310) / 112))
   const SECTIE_DREMPEL = 250
+  // tagged_at per lead in de DM vandaag kolom: gebruikt om te detecteren of
+  // een lead reageerde nadat de campagne hem tagde (last_touched > tagged_at).
+  const [dmVandaagTagTijden, setDmVandaagTagTijden] = useState({})
 
   // ========================================
   // REAL-TIME SUBSCRIPTION — PRESERVED 1:1
@@ -1130,6 +1133,31 @@ export default function KanbanBoard({
     if (!loading && !staleCheckDone) run()
   }, [leadService, coachId, loading, staleCheckDone, staleCheckKey])
 
+  // "Antwoordde"-groep in DM vandaag: haal tagged_at op voor leads die via een
+  // campagne in de kolom terechtkwamen. Levert een map lead_id -> tagged_at.
+  useEffect(() => {
+    const dmSection = sections.find(s => /DM vandaag/i.test(s.title || ''))
+    if (!dmSection || !leadService?.db?.supabase) { setDmVandaagTagTijden({}); return }
+    const leads = (dmSection.leads || []).filter(l => l.outreach_campaign_id)
+    if (!leads.length) { setDmVandaagTagTijden({}); return }
+    let cancelled = false
+    const leadIds = leads.map(l => l.id)
+    const campaignIds = [...new Set(leads.map(l => l.outreach_campaign_id))]
+    leadService.db.supabase
+      .from('lead_campaign_tags')
+      .select('lead_id, campaign_id, tagged_at')
+      .in('lead_id', leadIds)
+      .in('campaign_id', campaignIds)
+      .then(({ data, error }) => {
+        if (cancelled || error) return
+        const map = {}
+        ;(data || []).forEach(r => {
+          if (!map[r.lead_id] || new Date(r.tagged_at) > new Date(map[r.lead_id])) map[r.lead_id] = r.tagged_at
+        })
+        setDmVandaagTagTijden(map)
+      })
+    return () => { cancelled = true }
+  }, [sections, leadService])
 
   // ========================================
   // HANDLERS — ALL PRESERVED 1:1
@@ -2082,7 +2110,42 @@ export default function KanbanBoard({
                   <div style={{ padding: '1.5rem 0.75rem', textAlign: 'center', color: 'rgba(255,255,255,0.15)', fontSize: '0.7rem' }}>Geen leads</div>
                 ) : (
                   <>
-                    {visibleLeads.map(lead => renderLeadCard(lead, section))}
+                    {(() => {
+                      const isDmVandaag = /DM vandaag/i.test(section.title || '')
+                      if (!isDmVandaag) return visibleLeads.map(lead => renderLeadCard(lead, section))
+                      const antwoordde = visibleLeads.filter(l => {
+                        const taggedAt = dmVandaagTagTijden[l.id]
+                        return taggedAt && l.last_touched && new Date(l.last_touched) > new Date(taggedAt)
+                      })
+                      const rest = visibleLeads.filter(l => !antwoordde.some(a => a.id === l.id))
+                      const callVoorgesteldSec = sections.find(s => /voorgesteld|voorstel/i.test(s.title || '') && !/verloren|lost/i.test(s.title || ''))
+                      return (
+                        <>
+                          {antwoordde.length > 0 && (
+                            <>
+                              <div style={{ color: '#fff', fontWeight: 900, fontSize: '0.78rem', letterSpacing: '-0.01em', padding: '0.25rem 0 0.3rem', borderBottom: '2px solid rgba(255,255,255,0.25)', marginBottom: '0.35rem' }}>
+                                Antwoordde ({antwoordde.length})
+                              </div>
+                              {antwoordde.map(lead => (
+                                <div key={lead.id}>
+                                  {renderLeadCard(lead, section)}
+                                  {callVoorgesteldSec && (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleMoveLeadToSection(lead, section.id, callVoorgesteldSec.id)}
+                                      style={{ width: '100%', marginTop: 4, padding: '0.4rem 0.75rem', background: 'rgba(255,215,0,0.12)', border: '1px solid rgba(255,215,0,0.4)', borderRadius: 8, color: '#FFD700', fontSize: '0.75rem', fontWeight: 800, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, fontFamily: 'inherit', touchAction: 'manipulation', WebkitTapHighlightColor: 'transparent' }}
+                                    >
+                                      <Phone size={12} /> Call voorgesteld
+                                    </button>
+                                  )}
+                                </div>
+                              ))}
+                            </>
+                          )}
+                          {rest.map(lead => renderLeadCard(lead, section))}
+                        </>
+                      )
+                    })()}
                     {hasMore && (
                       <button onClick={() => toggleSectionExpansion(section.id)}
                         style={{ padding: '0.4rem', background: 'rgba(255,255,255,0.02)', border: '1px solid rgba(255,255,255,0.06)', borderRadius: '6px', color: section.color, cursor: 'pointer', fontSize: '0.7rem', fontWeight: '600', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.3rem', minHeight: '32px', touchAction: 'manipulation' }}>
